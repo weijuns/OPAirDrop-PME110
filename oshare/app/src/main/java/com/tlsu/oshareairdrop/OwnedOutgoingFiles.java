@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 
-/** Preserve the stock descriptor checks; use internal policy only for live staged sends. */
+/** Permit only live staged sources through the version-specific Mosey file reader. */
 final class OwnedOutgoingFiles {
     private static final String TAG = "OShareAirDrop";
     private static final Map<String, Owner> FILES = new ConcurrentHashMap<>();
@@ -29,6 +29,7 @@ final class OwnedOutgoingFiles {
     }
 
     static void install(Entry entry, ClassLoader loader) {
+        if (!Mosey27391.supported(loader)) return;
         try {
             Class<?> policyClass = loader.loadClass("bff");
             Object internalPolicy = policyClass.getField("b").get(null);
@@ -59,16 +60,20 @@ final class OwnedOutgoingFiles {
         FILES.put(canonical.getPath(), new Owner(canonical, active));
     }
 
-    private static boolean owns(Uri uri) {
-        if (uri == null || !"file".equals(uri.getScheme()) || uri.getPath() == null) return false;
+    private static File owned(Uri uri) {
+        if (uri == null || !"file".equals(uri.getScheme()) || uri.getPath() == null) return null;
         try {
             File candidate = new File(uri.getPath());
             String canonical = candidate.getCanonicalPath();
-            if (android.system.OsConstants.S_ISLNK(android.system.Os.lstat(candidate.getPath()).st_mode)) return false;
+            if (android.system.OsConstants.S_ISLNK(android.system.Os.lstat(candidate.getPath()).st_mode)) return null;
             Owner owner = FILES.get(canonical);
             return owner != null && owner.active.getAsBoolean() && owner.file.isFile()
-                    && owner.file.length() == owner.length;
-        } catch (Exception failure) { return false; }
+                    && owner.file.length() == owner.length ? owner.file : null;
+        } catch (Exception failure) { return null; }
+    }
+
+    private static boolean owns(Uri uri) {
+        return owned(uri) != null;
     }
 
     static void release(File directory) {

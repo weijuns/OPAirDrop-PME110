@@ -12,6 +12,27 @@ public final class OutgoingTransfers<T> {
         public final long targetId;
         public final T resource;
         public final String session;
+        private long preparedBytes;
+        private long preparationMs;
+        private long submittedAt = -1;
+        private long transferringAt = -1;
+
+        synchronized void submitted(long bytes, long startedAt, long now) {
+            preparedBytes = bytes;
+            preparationMs = now - startedAt;
+            submittedAt = now;
+        }
+
+        synchronized String timing(int status, long now) {
+            if (submittedAt < 0) return null;
+            if (status == 1005 && transferringAt < 0) transferringAt = now;
+            if (status != 1006) return null;
+            String phases = transferringAt < 0 ? " phases=unknown"
+                    : " wait_ms=" + (transferringAt - submittedAt) + " active_ms=" + (now - transferringAt);
+            return "staged_bytes=" + preparedBytes + " prepare_ms=" + preparationMs
+                    + " submit_to_done_ms=" + (now - submittedAt) + phases;
+        }
+
         private Lease(long targetId, T resource, String session) {
             this.targetId = targetId;
             this.resource = resource;

@@ -23,12 +23,11 @@ class MigrationTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.mod = self.root/'package'
         shutil.copytree(ROOT/'module', self.mod)
-        (self.mod/'system/product').mkdir(parents=True, exist_ok=True)
-        (self.mod/'system/product/product').symlink_to('./system/product')
         # Relocate every absolute device path before running any shell code.
         for file in self.mod.rglob('*'):
             if file.suffix in ('.sh', '.txt'):
                 file.write_text(file.read_text().replace('/data/', str(self.root)+'/data/')
+                                .replace('/product/', str(self.root)+'/product/')
                                 .replace('/my_product/', str(self.root)+'/my_product/')
                                 .replace('/system/bin/pm ', 'pm ')
                                 .replace('/system/bin/dumpsys ', 'dumpsys '))
@@ -37,14 +36,8 @@ class MigrationTests(unittest.TestCase):
             (old/name).mkdir(parents=True)
             (old/name/'module.prop').write_text(f'id={name}\n')
         (old/'mosey_stack_pme110/uninstall.sh').write_text('# obsolete global cleanup\nexit 99\n')
-        app = old/'mosey_pme110/product/priv-app/MoseyApp'
+        app = self.root/'product/priv-app/MoseyApp'
         app.mkdir(parents=True)
-        (old/'mosey_pme110/product/product').symlink_to('./system/product')
-        for rel in ['etc/permissions/privapp-permissions-mosey-vivo.xml',
-                    'etc/permissions/mosey-hiddenapi-vivo.xml', 'etc/vintf/manifest/manifest_mosey.xml']:
-            config = old/'mosey_pme110/product'/rel
-            config.parent.mkdir(parents=True, exist_ok=True)
-            config.write_text('<fixture/>')
         inputs = {
             'ac3b59b776570aa673aed462bd7dbb08cc1486adea5f5f884f848230ddf6a4be': app/'base.apk',
             'cd2213488b5fa107966755c3dfcb435c85a06d94549c7965a83d5bca5932b49c': app/'split_config.arm64_v8a.apk',
@@ -81,8 +74,15 @@ set_perm() { :; }
 set_perm_recursive() { :; }
 getprop() { case "$1" in ro.product.model) echo "$TEST_MODEL";; ro.board.platform) echo mt6993;; esac; }
 uname() { echo "$TEST_KERNEL"; }
-pm() { [ "$1" = path ] || exit 99; echo "package:$TEST_BRIDGE"; }
-dumpsys() { echo 'versionCode=27391 minSdk=36'; }
+pm() {
+    [ "$1" = path ] || exit 99
+    case "$2" in
+        com.google.android.mosey) echo "package:$MODPATH/product/priv-app/MoseyApp/base.apk" ;;
+        com.tlsu.oshareairdrop) [ -z "$TEST_BRIDGE" ] || echo "package:$TEST_BRIDGE" ;;
+    esac
+}
+cmd() { echo "package:com.google.android.mosey versionCode:${TEST_MOSEY:-27391}"; }
+dumpsys() { echo 'Hidden system packages: versionCode=27391 minSdk=36'; }
 . "$MODPATH/customize.sh"
 ''')
         self.environment['TEST_BRIDGE'] = str(self.original_bridge)
@@ -105,12 +105,13 @@ dumpsys() { echo 'versionCode=27391 minSdk=36'; }
             self.assertFalse((old/id/'remove').exists())
             self.assertFalse((old/id/'disable').exists())
 
-    def test_complete_import_and_backup_before_retirement(self):
+    def test_backup_runtime_import_and_retirement(self):
         result = self.run_installer()
         self.assertEqual(result.returncode, 0, result.stdout)
         state = self.root/'data/adb/opairshare_pme110'
         backup = Path((state/'latest-backup').read_text().strip())
         self.assertEqual((backup/'bridge.apk').read_bytes(), b'existing bridge')
+        self.assertTrue((backup/'backup-complete').is_file())
         self.assertTrue((backup/'mosey_stack_pme110/uninstall.sh').is_file())
         self.assertFalse((self.root/'data/adb/modules/mosey_stack_pme110/uninstall.sh').exists())
         self.assertTrue((self.root/'data/adb/modules/mosey_stack_pme110/uninstall.sh.pre-unify').exists())
@@ -120,24 +121,54 @@ dumpsys() { echo 'versionCode=27391 minSdk=36'; }
         imported = self.mod/'gms'/str(self.root).lstrip('/')/'my_product/etc/permissions/oplus_google_cn_gms_features.xml'
         self.assertIn('keep.me', imported.read_text())
         self.assertNotIn('cn.google.services', imported.read_text())
-        self.assertTrue((self.mod/'system/product/priv-app/MoseyApp/base.apk').exists())
-        self.assertFalse((self.mod/'system/product/product').is_symlink())
+        self.assertTrue((self.mod/'runtime/mosey_server').is_file())
+        self.assertTrue((self.mod/'runtime/lib64/libmosey_daemon_ffi.so').is_file())
+        self.assertEqual((self.mod/'runtime/mosey_server').read_text(), 'fixture mosey_server')
+        self.assertEqual((self.mod/'runtime/lib64/libmosey_daemon_ffi.so').read_text(),
+                         'fixture libmosey_daemon_ffi.so')
+
+    def test_first_install_without_existing_bridge(self):
+        self.environment['TEST_BRIDGE'] = ''
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        state = self.root/'data/adb/opairshare_pme110'
+        backup = Path((state/'latest-backup').read_text().strip())
+        self.assertTrue((backup/'backup-complete').is_file())
+        self.assertFalse((backup/'bridge.apk').exists())
+
+    def test_new_kernel_installs_mosey_60715(self):
+        self.environment['TEST_KERNEL'] = '6.12.69-android16-6-gb1d12d482d76-ab16966461-4k'
+        self.environment['TEST_MOSEY'] = '60715'
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        for id in ['com.fei_ke.unlockcngms', 'mosey_pme110', 'mosey_stack_pme110']:
+            self.assertTrue((self.root/'data/adb/modules'/id/'remove').exists())
+        imported = self.mod/'gms'/str(self.root).lstrip('/')/'my_product/etc/permissions/oplus_google_cn_gms_features.xml'
+        self.assertNotIn('cn.google.services', imported.read_text())
+
+    def test_new_kernel_rejects_hidden_old_mosey(self):
+        self.environment['TEST_KERNEL'] = '6.12.69-android16-6-gb1d12d482d76-ab16966461-4k'
+        result = self.run_installer()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('27391', result.stdout)
+        self.assert_old_untouched()
 
     def test_reinstall_preserves_first_clean_backup(self):
         first = self.run_installer()
         self.assertEqual(first.returncode, 0, first.stdout)
         state = self.root/'data/adb/opairshare_pme110'
         backup = (state/'latest-backup').read_text()
-        # Simulate Hybrid Mount's post-install normalization before reinstall.
-        (self.mod/'system/product').rename(self.mod/'product')
-        (self.mod/'system/product').symlink_to('../product')
-        (self.mod/'product/product').symlink_to('./system/product')
         second = self.run_installer()
         self.assertEqual(second.returncode, 0, second.stdout)
         self.assertEqual((state/'latest-backup').read_text(), backup)
         self.assertTrue((Path(backup.strip())/'mosey_stack_pme110/uninstall.sh').is_file())
-        self.assertFalse((self.mod/'system/product').is_symlink())
-        self.assertFalse((self.mod/'product').exists())
+
+    def test_hidden_mosey_cannot_override_active_update(self):
+        self.environment['TEST_MOSEY'] = '60715'
+        result = self.run_installer()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('60715', result.stdout)
+        self.assert_old_untouched()
 
     def test_wrong_kernel_never_retires_old_modules(self):
         self.environment['TEST_KERNEL'] = 'different-kernel'
@@ -161,6 +192,19 @@ dumpsys() { echo 'versionCode=27391 minSdk=36'; }
         text = (ROOT/'module/customize.sh').read_text()
         for value in re.findall(r'check_hash "[^"\n]+" ([a-f0-9]+)', text):
             self.assertEqual(len(value), 64)
+
+    def test_kernel_module_matches_running_kernel(self):
+        state = self.root/'selection-state'
+        for kernel, mosey, directory in [
+            ('6.12.69-android16-6-g242e1a07f878-ab15865446-4k', '27391', '15865446'),
+            ('6.12.69-android16-6-gb1d12d482d76-ab16966461-4k', '60715', '16966461'),
+        ]:
+            probe = subprocess.run(
+                ['sh', '-c', 'KERNEL="$1"; uname() { echo "$KERNEL"; }; MODDIR="$2"; STATE="$3"; '
+                 '. "$MODDIR/bin/common.sh"; printf "%s %s\\n" "$EXPECTED_MOSEY" "$KERNEL_MODULE"',
+                 'probe', kernel, self.mod, state],
+                capture_output=True, text=True, check=True)
+            self.assertEqual(probe.stdout.strip(), f'{mosey} {self.mod}/kernel/{directory}/mtk_wonder_bind.ko')
 
     def test_framework_shell_uses_pipes_and_preserves_failures(self):
         probe = 'import os,stat,sys;sys.exit(0 if all(stat.S_ISFIFO(os.fstat(fd).st_mode) for fd in (1,2)) else 42)'

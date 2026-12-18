@@ -28,9 +28,12 @@ final class Mosey27391 {
 
     static boolean supported(ClassLoader loader) {
         try {
-            loader.loadClass("aic");
-            loader.loadClass("bqx");
-            loader.loadClass("akb");
+            Class<?> options = loader.loadClass("aic");
+            Class<?> params = loader.loadClass("akb");
+            options.getDeclaredConstructor(int.class, boolean.class, boolean.class);
+            params.getDeclaredConstructor(IBinder.class, options, IBinder.class);
+            loader.loadClass("bqx").getDeclaredConstructor(loader.loadClass("aiv"), params);
+            loader.loadClass("aib").getDeclaredConstructor(int.class, String.class, boolean.class, boolean.class);
             return true;
         } catch (Throwable ignored) {
             return false;

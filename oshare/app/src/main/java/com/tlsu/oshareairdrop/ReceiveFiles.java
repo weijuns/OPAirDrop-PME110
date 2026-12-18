@@ -71,6 +71,7 @@ final class ReceiveFiles {
         String configured = ReceiveDirectory.decode(android.provider.Settings.Global.getString(resolver, ReceiveDirectory.SETTING));
         List<Uri> created = new ArrayList<>();
         JSONArray result = new JSONArray();
+        byte[] buffer = new byte[1024 * 1024];
         try {
             for (int i = 0; i < files.length(); i++) {
                 JSONObject file = files.getJSONObject(i);
@@ -97,7 +98,12 @@ final class ReceiveFiles {
                     InputStream in = source.input;
                     expected = source.size;
                     if (in == null || out == null) throw new IllegalStateException("无法读取已接收文件");
-                    byte[] buffer = new byte[64 * 1024];
+                    if (expected > 0) {
+                        long available = Environment.getExternalStorageDirectory().getUsableSpace();
+                        if (available > 0 && expected > available) {
+                            throw new IllegalStateException("存储空间不足，请清理空间后重试保存");
+                        }
+                    }
                     for (int count; (count = in.read(buffer)) != -1;) {
                         out.write(buffer, 0, count);
                         bytes = Math.addExact(bytes, count);

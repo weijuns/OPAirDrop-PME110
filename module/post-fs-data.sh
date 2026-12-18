@@ -17,6 +17,6 @@ if ! pidof mosey_server >/dev/null; then
     chmod 0755 /data/moapp/mosey_server
     chmod 0644 /data/moapp/lib64/libmosey_daemon_ffi.so
 fi
-sh "$MODDIR/bin/gms.sh" mount "$MODDIR" || exit 1
+GMS_ROOT= sh "$MODDIR/bin/gms.sh" mount "$MODDIR" || exit 1
 # Refresh the service-manifest cache using the same existing mechanism.
 touch /apex/apex-info-list.xml

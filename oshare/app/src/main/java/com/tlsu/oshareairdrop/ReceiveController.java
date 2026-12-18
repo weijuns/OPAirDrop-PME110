@@ -3,6 +3,7 @@ package com.tlsu.oshareairdrop;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.util.Log;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -14,7 +15,7 @@ final class ReceiveController {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ThreadLocal<Boolean> INTERNAL = ThreadLocal.withInitial(() -> false);
     private static final AtomicBoolean TICK_QUEUED = new AtomicBoolean();
-    private static volatile boolean installed, owned;
+    private static volatile boolean installed, owned, switchSuspended, switchRestorePanel;
     private static Object previousOptions, previousCallback;
     private static boolean previousListening;
     private static String oldDownloadDirectory;
@@ -64,6 +65,27 @@ final class ReceiveController {
                 }
                 return chain.proceed();
             }));
+            {
+                // Both supported versions combine BLE wakeup and advertising
+                // options here. An admitted native lease owns reception for as
+                // long as the user's receive mode and bridge client allow it.
+                Method wakeup = loader.loadClass(modern ? "brh" : "cej").getDeclaredMethod(modern ? "b" : "a",
+                        Object.class, Object.class, Object.class);
+                handles.add(module.hook(wakeup).intercept(chain -> {
+                    Object optionsValue = chain.getArg(1);
+                    if (Boolean.FALSE.equals(chain.getArg(0)) && optionsValue != null
+                            && admitting() && NativeNetworkLease.ownsSession()) {
+                        int receiveMode = optionsValue.getClass().getField("a").getInt(optionsValue);
+                        if (receiveMode >= 0 && receiveMode <= 2) {
+                            Object[] args = chain.getArgs().toArray();
+                            args[0] = Boolean.TRUE;
+                            module.log(Log.INFO, Entry.TAG, "RECEIVE_LEASE retaining admitted receiver after BLE wakeup expiry");
+                            return chain.proceed(args);
+                        }
+                    }
+                    return chain.proceed();
+                }));
+            }
             // Keep incoming text files byte-for-byte as files. Stock Mosey converts
             // text/* files to TextAttachment and deletes the original after COMPLETE.
             // Attachment IDs limit this change to the task owned by this receiver.
@@ -85,7 +107,7 @@ final class ReceiveController {
                 Object result = chain.proceed();
                 ((java.io.PrintWriter) chain.getArg(1)).println("OPAIRSHARE_RECEIVE busy=" + (IncomingReceiver.busy() || ProviderApi.hasOutgoing() ? 1 : 0));
                 ((java.io.PrintWriter) chain.getArg(1)).println("OPAIRSHARE_HISTORY state=" + TransferHistoryHooks.state());
-                if (modern) ((java.io.PrintWriter) chain.getArg(1)).println("OPAIRSHARE_NATIVE " + NativeNetworkLease.diagnostics());
+                ((java.io.PrintWriter) chain.getArg(1)).println("OPAIRSHARE_NATIVE " + NativeNetworkLease.diagnostics());
                 if (!modern) ((java.io.PrintWriter) chain.getArg(1)).println("OPAIRSHARE_DISCOVERY " + DiscoveryController.status(ProviderHolder.get()));
                 ((java.io.PrintWriter) chain.getArg(1)).println("OPAIRSHARE_MODE switch_ready=" + (switchReady() ? 1 : 0));
                 return result;
@@ -113,10 +135,25 @@ final class ReceiveController {
     static boolean admitting() { return owned && wanted() && BridgeMessenger.hasReceiveClient(); }
 
     static boolean acceptingExisting() {
-        return owned && BridgeMessenger.hasReceiveClient() && (wanted() || ShareModeRuntime.switching());
+        return owned && BridgeMessenger.hasReceiveClient() && visibilityAllowsReception()
+                && (receiverReady() || ShareModeRuntime.switching());
+    }
+
+    private static boolean visibilityAllowsReception() {
+        try {
+            var resolver = HostContext.get().getContentResolver();
+            if (!"on".equals(Settings.Global.getString(resolver, "opairshare_follow_oshare"))) return true;
+            return "1".equals(Settings.System.getString(resolver, "oshare_state"));
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
     }
 
     private static boolean wanted() {
+        return receiverReady() && visibilityAllowsReception();
+    }
+
+    private static boolean receiverReady() {
         if (!ShareModeRuntime.current().usesOShare() || ShareModeRuntime.switching()) return false;
         try {
             String ready = (String) Class.forName("android.os.SystemProperties")
@@ -135,9 +172,44 @@ final class ReceiveController {
         finally { INTERNAL.remove(); }
     }
 
+    static void suspendForChannelSwitch() {
+        switchSuspended = true;
+        if (!ProviderHolder.ready()) return;
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        BridgeMessenger.execute(() -> {
+            try {
+                if (owned) release();
+                if (ProviderApi.suspendDiscoveryForChannelSwitch()) {
+                    switchRestorePanel = true;
+                }
+            } catch (Throwable failure) {
+                Log.w(Entry.TAG, "suspendForChannelSwitch failed", failure);
+            } finally {
+                done.countDown();
+            }
+        });
+        try { done.await(4000, java.util.concurrent.TimeUnit.MILLISECONDS); }
+        catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+    }
+
+    static void resumeAfterChannelSwitch() {
+        boolean restorePanel = switchRestorePanel;
+        switchRestorePanel = false;
+        switchSuspended = false;
+        if (restorePanel && ProviderHolder.ready()) {
+            BridgeMessenger.execute(() -> {
+                try { ProviderApi.resumePanelDiscoveryAfterChannelSwitch(); }
+                catch (Throwable failure) { Log.w(Entry.TAG, "resume panel discovery failed", failure); }
+            });
+        }
+        queueTick();
+    }
+
     private static void tick() {
-        boolean want = wanted() && BridgeMessenger.hasReceiveClient();
-        IncomingReceiver.tick(want || (ShareModeRuntime.switching() && owned && BridgeMessenger.hasReceiveClient()));
+        if (switchSuspended) return;
+        boolean allowed = BridgeMessenger.hasReceiveClient() && visibilityAllowsReception();
+        boolean want = allowed && receiverReady();
+        IncomingReceiver.tick(want || (allowed && ShareModeRuntime.switching() && owned));
         if (!ProviderHolder.ready()) return;
         if (ShareModeRuntime.switching() && !IncomingReceiver.busy() && !ProviderApi.hasOutgoing()) {
             try { ProviderApi.stopDiscovery(); }
@@ -169,7 +241,7 @@ final class ReceiveController {
                 nextRetry = android.os.SystemClock.elapsedRealtime() + 15_000;
                 release();
             }
-        } else if (!want && owned && !IncomingReceiver.busy()) release();
+        } else if (!want && owned && !IncomingReceiver.busy() && !ProviderApi.hasOutgoing()) release();
         else if (want && owned && !advertisedName.equals(desiredName) && !IncomingReceiver.busy()
                 && !ProviderApi.hasOutgoing() && android.os.SystemClock.elapsedRealtime() >= nextRetry) {
             try {

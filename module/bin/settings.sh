@@ -11,7 +11,13 @@ decode() {
     [ -n "$1" ] || return 0
     # Hex is used throughout the command boundary; never evaluate user input.
     esc=$(printf '%s' "$1" | sed 's/../\\x&/g')
-    /data/adb/ksu/bin/busybox printf '%b' "$esc"
+    if [ -x /data/adb/ksu/bin/busybox ]; then
+        /data/adb/ksu/bin/busybox printf '%b' "$esc"
+    elif [ -x /data/adb/magisk/busybox ]; then
+        /data/adb/magisk/busybox printf '%b' "$esc"
+    else
+        printf '%b' "$esc"
+    fi
 }
 app_state() {
     if pidof "$1" >/dev/null; then echo running
@@ -19,25 +25,48 @@ app_state() {
     else echo not_installed; fi
 }
 status() {
-    custom=$(decode "$(read_setting opairshare_airdrop_name_hex)")
-    default=$(getprop ro.vendor.oplus.market.enname)
-    [ -n "$default" ] || default=$(getprop ro.product.model)
-    directory=$(decode "$(read_setting opairshare_receive_directory_hex)")
+    kernel=$(uname -r)
+    mosey_version=$(active_mosey_version)
+    follow=off
+    [ "$(read_setting opairshare_follow_oshare)" = on ] && follow=on
+    case "$(settings get system oshare_state 2>/dev/null)" in
+        0) visibility=closed;;
+        1) visibility=everyone;;
+        2) visibility=contacts;;
+        *) visibility=unknown;;
+    esac
     mode=$(read_setting opairshare_share_mode)
     case "$mode" in quickshare|oshare|both) ;; *) mode=both;; esac
     active=$(getprop debug.opairshare.share_mode)
     case "$active" in quickshare|oshare|both) ;; *) active=both;; esac
+    wifi5g_mode=$(read_setting opairshare_wifi5g_mode)
+    case "$wifi5g_mode" in coexist|disconnect5g) ;; *) wifi5g_mode=disconnect5g;; esac
+    awdl_channel=$(dumpsys activity service com.google.android.mosey/.ExternalSharingService 2>/dev/null | sed -n 's/.*OPAIRSHARE_NATIVE .*activeChannel=\([0-9]*\).*/\1/p' | head -n 1)
+    [ "$awdl_channel" = 0 ] && awdl_channel=
     awdl=idle; pidof mosey_server >/dev/null && awdl=running
     ready=off
     service check com.google.android.moseyservice.IMoseyService/default 2>/dev/null | grep -q ': found$' && ready=on
     session=off; ip link show mosey0 2>/dev/null | grep -q '<[^>]*UP' && session=on
     callback=off; pidof com.google.android.mosey >/dev/null && callback=on
     version=$(sed -n 's/^version=//p' "$MODDIR/module.prop")
+    if [ "${1:-}" = summary ]; then
+        json version "$version" share_mode "$mode" share_mode_active "$active" wifi5g_mode "$wifi5g_mode" \
+            kernel "$kernel" expected_kernel "$EXPECTED_KERNEL" mosey_version "$mosey_version" expected_mosey "$EXPECTED_MOSEY" \
+            follow_oshare "$follow" visibility "$visibility" ready "$ready" session "$session" channel "$awdl_channel" \
+            callback "$callback" awdl "$awdl" quickshare "$(app_state com.google.android.mosey)" oshare "$(app_state com.coloros.oshare)"
+        return
+    fi
+    custom=$(decode "$(read_setting opairshare_airdrop_name_hex)")
+    default=$(getprop ro.vendor.oplus.market.enname)
+    [ -n "$default" ] || default=$(getprop ro.product.model)
+    directory=$(decode "$(read_setting opairshare_receive_directory_hex)")
     json coexist on scope auto profile fast autostart on version "$version" \
-        share_mode "$mode" share_mode_active "$active" \
+        kernel "$kernel" expected_kernel "$EXPECTED_KERNEL" mosey_version "$mosey_version" expected_mosey "$EXPECTED_MOSEY" \
+        follow_oshare "$follow" visibility "$visibility" \
+        share_mode "$mode" share_mode_active "$active" wifi5g_mode "$wifi5g_mode" \
         airdrop_name "${custom:-$default}" airdrop_name_default "$default" airdrop_name_custom "$custom" \
         receive_directory "$directory" ready "$ready" editable on session "$session" \
-        frequency '' channel '' network '' radio '' matcher '' pending '' phy '' mcs '' nss '' batch '' collect '' \
+        frequency '' channel "$awdl_channel" network '' radio '' matcher '' pending '' phy '' mcs '' nss '' batch '' collect '' \
         callback "$callback" awdl "$awdl" quickshare "$(app_state com.google.android.mosey)" oshare "$(app_state com.coloros.oshare)"
 }
 write_hex() {
@@ -54,6 +83,10 @@ logs() {
 }
 case "${1:-status}" in
     status) status;;
+    follow-oshare)
+        case "$2" in on|off) ;; *) exit 2;; esac
+        settings put global opairshare_follow_oshare "$2" || exit 1
+        status;;
     name-set) write_hex opairshare_airdrop_name_hex "${2:-}";;
     name-reset) settings delete global opairshare_airdrop_name_hex >/dev/null; status;;
     receive-directory-set) write_hex opairshare_receive_directory_hex "${2:-}";;
@@ -61,9 +94,40 @@ case "${1:-status}" in
     share-mode)
         case "${2:-}" in quickshare|oshare|both) ;; *) exit 2;; esac
         settings put global opairshare_share_mode "$2" || exit 1
+        if ! pidof com.google.android.mosey >/dev/null 2>&1 ||
+            dumpsys activity service com.google.android.mosey/.ExternalSharingService 2>/dev/null | grep -q 'OPAIRSHARE_RECEIVE busy=0'; then
+            setprop debug.opairshare.share_mode "$2" 2>/dev/null || true
+        fi
         status;;
-    history) printf '{"recorder":"off","live":{},"history":[]}\n';;
+    wifi5g-mode)
+        case "${2:-}" in coexist|disconnect5g) ;; *) exit 2;; esac
+        settings put global opairshare_wifi5g_mode "$2" || exit 1
+        setprop debug.opairshare.wifi5g_mode "$2" 2>/dev/null || true
+        if [ "$2" = coexist ]; then
+            if [ -f "$STATE/wifi5g-restricted" ]; then
+                cmd wifi stop-restricting-auto-join-to-subscription-id >/dev/null 2>&1 || true
+                cmd wifi start-scan >/dev/null 2>&1 || true
+                rm -f "$STATE/wifi5g-restricted"
+            fi
+        else
+            if [ ! -d /sys/class/net/ap0 ]; then
+                sta_mhz=$(/system/bin/iw dev wlan0 link 2>/dev/null | sed -n 's/.*freq: \([0-9]*\).*/\1/p')
+                case "$sta_mhz" in ''|*[!0-9]*) sta_mhz=0 ;; esac
+                if [ "$sta_mhz" -ge 5150 ]; then
+                    cmd wifi start-restricting-auto-join-to-subscription-id 99999 >/dev/null 2>&1 || true
+                    touch "$STATE/wifi5g-restricted"
+                fi
+            fi
+        fi
+        status;;
+    history) sh "$MODDIR/bin/speed-history.sh" status;;
     logs) logs;;
+    export-summary)
+        dir=/sdcard/Download/OPAirShare
+        mkdir -p "$dir" || exit 1
+        out="$dir/diagnostic-$(date +%Y%m%d-%H%M%S)-$$.json"
+        status summary > "$out.tmp" && mv "$out.tmp" "$out" || { rm -f "$out.tmp"; exit 1; }
+        json path "$out";;
     export-logs)
         out=/sdcard/Download/OPAirShare/opairdrop-pme110-$(date +%Y%m%d-%H%M%S).log
         mkdir -p /sdcard/Download/OPAirShare || exit 1

@@ -26,7 +26,7 @@ import java.util.Map;
 
 /** Optional capability with its own fingerprint/cache; never guesses obfuscated symbols. */
 public final class OShareChooserResolver {
-    public static final int SCHEMA = 1;
+    public static final int SCHEMA = 2;
     private OShareChooserResolver() {}
 
     public static Map<String, String> scan(DexKitBridge dex, Map<String, String> base) {
@@ -37,7 +37,7 @@ public final class OShareChooserResolver {
         MethodData filter = one("direct candidates", route.getInvokes().stream().filter(method ->
                 method.getClassName().equals(route.getClassName())
                         && method.getReturnTypeName().equals("java.util.List")
-                        && method.getParamTypeNames().equals(List.of("java.util.List"))).toList());
+                        && filterParameters(method.getParamTypeNames())).toList());
         values.put("filter", filter.getDescriptor());
         MethodData builder = one("shortcut builder", dex.findMethod(FindMethod.create().matcher(
                 MethodMatcher.create().declaredClass(route.getClassName()).usingStrings("buildShortcutItem ")
@@ -103,6 +103,11 @@ public final class OShareChooserResolver {
         return roles;
     }
 
+    // OShare 17025005 adds a boolean. The stock method receives both arguments unchanged.
+    private static boolean filterParameters(List<String> types) {
+        return types.equals(List.of("java.util.List")) || types.equals(List.of("java.util.List", "boolean"));
+    }
+
     private static <T> T one(String role, List<T> values) { return OShareDexResolver.unique("chooser " + role, values); }
 
     static final class Roles {
@@ -117,7 +122,7 @@ public final class OShareChooserResolver {
             unregisterMulti = bind(values, "unregisterMultiCallback", loader);
             Class<?> wrapper = register.getParameterTypes()[0];
             if (!List.class.isAssignableFrom(filter.getReturnType())
-                    || !java.util.Arrays.equals(filter.getParameterTypes(), new Class<?>[]{List.class})
+                    || !filterParameters(java.util.Arrays.stream(filter.getParameterTypes()).map(Class::getName).toList())
                     || secondary.getDeclaringClass() != base.type("extended")
                     || !java.util.Arrays.equals(secondary.getParameterTypes(), new Class<?>[]{String.class})
                     || secondary.getReturnType() != void.class

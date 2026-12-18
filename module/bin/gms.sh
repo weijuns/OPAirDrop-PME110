@@ -6,18 +6,22 @@ ACTION=${1:?prepare or mount}
 BASE=${2:?module path}
 case "$ACTION" in
 prepare)
-    mkdir -p "$BASE/gms"
     while IFS= read -r path; do
-        [ -f "$path" ] || continue
-        mkdir -p "$BASE/gms${path%/*}"
-        awk -f "$BASE/bin/gms-filter.awk" "$path" > "$BASE/gms$path"
+        source="${GMS_ROOT:-}$path"
+        [ -f "$source" ] || continue
+        mkdir -p "$(dirname "$BASE/gms$path")"
+        temporary="$BASE/gms$path.tmp"
+        awk -f "$BASE/bin/gms-filter.awk" "$source" > "$temporary"
+        mv -f "$temporary" "$BASE/gms$path"
     done < "$BASE/bin/gms-paths.txt"
     ;;
 mount)
     while IFS= read -r path; do
-        [ -f "$BASE/gms$path" ] && [ -f "$path" ] || continue
-        cmp -s "$BASE/gms$path" "$path" && continue
-        mount -o ro,bind "$BASE/gms$path" "$path"
+        source="${GMS_ROOT:-}$path"
+        overlay="$BASE/gms$path"
+        [ -f "$overlay" ] && [ -f "$source" ] || continue
+        cmp -s "$overlay" "$source" && continue
+        mount -o ro,bind "$overlay" "$source" || exit 1
     done < "$BASE/bin/gms-paths.txt"
     ;;
 *) exit 2;;

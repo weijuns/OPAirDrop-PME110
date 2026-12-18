@@ -45,17 +45,19 @@ def main():
         try:
             run('adb', 'push', args.bridge, remote+'/bridge.apk')
             run('adb', 'push', work/'test.jar', remote+'/test.jar')
+            failed = []
             for name, marker in [('OShareDexResolverTest', 'OSHARE_DEX_RESOLVER_PASSED'),
                                  ('OShareReceiveResolverTest', 'OSHARE_RECEIVE_DEX_RESOLVER_PASSED')]:
                 command = (f'CLASSPATH={remote}/bridge.apk:{remote}/test.jar /system/bin/app_process /system/bin '
                            f'com.tlsu.oshareairdrop.{name} {remote}/bridge.apk {shlex.quote(paths[0])} scan')
-                result = subprocess.run(['adb', 'shell', 'su -c '+shlex.quote(command)],
+                result = subprocess.run(['adb', 'shell', command],
                     capture_output=True, text=True, errors='replace', timeout=60)
                 print(result.stdout, end='')
                 print(result.stderr, end='')
-                result.check_returncode()
-                if marker not in result.stdout:
-                    raise RuntimeError('Missing actual Android execution marker: '+marker)
+                if result.returncode or marker not in result.stdout:
+                    failed.append(name)
+            if failed:
+                raise SystemExit('OShare compatibility checks failed: '+', '.join(failed))
         finally:
             run('adb', 'shell', 'rm', '-rf', remote)
 

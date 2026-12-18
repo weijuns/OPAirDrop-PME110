@@ -28,22 +28,25 @@ final class NativeNetworkRegistration {
     static synchronized void reconcile(NetworkInterface iface) throws Exception {
         Context context = HostContext.get();
         ConnectivityManager manager = context.getSystemService(ConnectivityManager.class);
+        ArrayList<LinkAddress> addresses = new ArrayList<>();
+        for (InterfaceAddress address : iface.getInterfaceAddresses())
+            addresses.add(LinkAddress.class.getConstructor(InetAddress.class, int.class)
+                    .newInstance(address.getAddress(), (int) address.getNetworkPrefixLength()));
+        if (addresses.isEmpty()) return;
         for (Network network : manager.getAllNetworks()) {
             LinkProperties properties = manager.getLinkProperties(network);
             if (properties != null && "mosey0".equals(properties.getInterfaceName())) {
-                if (agent != null && interfaceIndex != iface.getIndex()) release();
-                return;
+                boolean sameIndex = agent == null || interfaceIndex == iface.getIndex();
+                boolean sameAddresses = properties.getLinkAddresses().equals(addresses);
+                if (sameIndex && sameAddresses) return;
+                release();
+                break;
             }
         }
         // Registration is asynchronous. Do not create duplicate agents while it settles.
         if (agent != null && interfaceIndex == iface.getIndex()
                 && android.os.SystemClock.elapsedRealtime() - registeredAt < 15000) return;
         release();
-        ArrayList<LinkAddress> addresses = new ArrayList<>();
-        for (InterfaceAddress address : iface.getInterfaceAddresses())
-            addresses.add(LinkAddress.class.getConstructor(InetAddress.class, int.class)
-                    .newInstance(address.getAddress(), (int) address.getNetworkPrefixLength()));
-        if (addresses.isEmpty()) return;
         LinkProperties properties = new LinkProperties();
         properties.setInterfaceName(iface.getName());
         properties.setLinkAddresses(addresses);
@@ -57,7 +60,8 @@ final class NativeNetworkRegistration {
         builderClass.getMethod("setLegacyType", int.class).invoke(builder, -1);
         Object config = builderClass.getMethod("build").invoke(builder);
         // Reuse stock capabilities (LOWPAN, NOT_METERED, NOT_VPN), not Internet access.
-        Object stockNetwork = loader.loadClass("bog").getConstructor(Context.class).newInstance(context);
+        boolean version27391 = Mosey27391.supported(loader);
+        Object stockNetwork = loader.loadClass(version27391 ? "bog" : "byw").getConstructor(Context.class).newInstance(context);
         NetworkCapabilities capabilities = (NetworkCapabilities) stockNetwork.getClass().getField("d").get(stockNetwork);
         thread = new HandlerThread("OShareNativeNetwork");
         thread.start();
@@ -65,7 +69,7 @@ final class NativeNetworkRegistration {
             Class<?> providerClass = Class.forName("android.net.NetworkProvider");
             Object provider = providerClass.getConstructor(Context.class, Looper.class, String.class)
                     .newInstance(context, thread.getLooper(), "OShareNativeNetworkProvider");
-            agent = loader.loadClass("boh").getConstructor(Context.class, Looper.class,
+            agent = loader.loadClass(version27391 ? "boh" : "byx").getConstructor(Context.class, Looper.class,
                     NetworkCapabilities.class, LinkProperties.class, configClass, providerClass)
                     .newInstance(context, thread.getLooper(), capabilities, properties, config, provider);
             Class<?> agentClass = Class.forName("android.net.NetworkAgent");

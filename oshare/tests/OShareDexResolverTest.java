@@ -50,12 +50,14 @@ public final class OShareDexResolverTest {
                 check(roles.get("holder.image").equals("Lcom/oplus/oshare/ui/DeviceAdapter$b;->i()Landroid/widget/ImageView;"), "foreground");
                 check(roles.get("manager.refresh").equals("Lv9/a;->r()V"), "manager notification");
                 check(roles.get("service.send").equals("Lcom/oplus/oshare/OShareClient$6;->sendData(Landroid/content/Intent;Ll9/b;)V"), "send service");
+                check(chooserRoles.get("filter").contains("->H(Ljava/util/List;)Ljava/util/List;"), "direct candidate baseline");
+            }
+            if (args.length > 2 && (args[2].equals("baseline") || args[2].equals("scan"))) {
                 Looper.prepareMainLooper();
                 OShareSymbols bound = new OShareSymbols(roles, new PathClassLoader(args[1],
                         ClassLoader.getSystemClassLoader().getParent()));
                 OShareChooserResolver.Roles chooser = new OShareChooserResolver.Roles(chooserRoles,
                         bound.deviceConstructor.getDeclaringClass().getClassLoader(), bound);
-                check(chooserRoles.get("filter").contains("->H(Ljava/util/List;)Ljava/util/List;"), "direct candidate baseline");
                 Object device = bound.deviceConstructor.newInstance();
                 bound.invoke("device.setKey", device, "airdrop:123");
                 bound.invoke("device.setName", device, "DexKit test");

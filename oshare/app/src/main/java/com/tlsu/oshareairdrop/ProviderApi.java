@@ -55,6 +55,7 @@ public final class ProviderApi {
     private static boolean discovering;
     private static volatile boolean panelDiscovery, receiverDiscovery;
     private static boolean advertising;
+    private static long lastWakeupRefreshAt;
 
     private ProviderApi() {}
 
@@ -270,6 +271,10 @@ public final class ProviderApi {
             terminal = OutgoingTransfers.isTerminal(status, false);
             if (!terminal) terminal = Boolean.TRUE.equals(field(metadata, "e"));
             long id = lease == null ? longField(target, "a") : lease.targetId;
+            if (lease != null && (status == 1005 || status == 1006)) {
+                String timing = lease.timing(status, android.os.SystemClock.elapsedRealtime());
+                if (timing != null) Log.i(TAG, "SEND_TIMING " + timing);
+            }
             if (terminal && lease != null && OUTGOING.finish(lease)) {
                 // Release ownership before notifying clients; rendering must not retain the lease.
                 OUTGOING_TARGETS.remove(lease);
@@ -362,11 +367,38 @@ public final class ProviderApi {
         if (!panelDiscovery) haltDiscovery();
     }
 
+    static synchronized boolean suspendDiscoveryForChannelSwitch() {
+        boolean hadPanel = panelDiscovery;
+        panelDiscovery = false;
+        receiverDiscovery = false;
+        try { haltDiscovery(); }
+        catch (Throwable failure) { Log.w(TAG, "haltDiscovery during channel switch failed", failure); }
+        return hadPanel;
+    }
+
+    static synchronized void resumePanelDiscoveryAfterChannelSwitch() {
+        panelDiscovery = true;
+        try { ensureDiscovery(); }
+        catch (Throwable failure) {
+            panelDiscovery = false;
+            Log.w(TAG, "resume panel discovery after channel switch failed", failure);
+        }
+    }
+
+    static boolean isTransferBusy() {
+        if (hasOutgoing() || IncomingReceiver.busy()) return true;
+        try { return nativeReceiveBusy(); }
+        catch (Throwable ignored) { return false; }
+    }
+
     static boolean hasOutgoing() { return OUTGOING.hasActive() || !OUTGOING_TARGETS.isEmpty() || BridgeMessenger.preparingOutgoing(); }
 
     private static void ensureDiscovery() {
         if (discovering) {
             for (Object target : TARGETS.values()) onTargetFound(target);
+            if (panelDiscovery && !isTransferBusy()) {
+                refreshDiscoveryWakeup();
+            }
             return;
         }
         int code;
@@ -385,11 +417,35 @@ public final class ProviderApi {
         }
         if (code != 0) throw new IllegalStateException("startDiscovery returned " + code);
         discovering = true;
+        lastWakeupRefreshAt = android.os.SystemClock.elapsedRealtime();
         try {
             JSONObject json = new JSONObject();
             json.put("code", code);
             emit("discovery_started", json);
         } catch (Throwable ignored) {
+        }
+    }
+
+    /** Pulse foreground discovery so Mosey re-emits BLE AirDrop wakeup beacons for sleeping Macs. */
+    private static void refreshDiscoveryWakeup() {
+        if (modern()) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - lastWakeupRefreshAt < 3000L) return;
+        lastWakeupRefreshAt = now;
+        try {
+            Object idleOptions = newInstance("apk",
+                    new Class<?>[]{int.class, boolean.class, boolean.class, String.class},
+                    0, false, false, "OPAirShare");
+            Object activeOptions = newInstance("apk",
+                    new Class<?>[]{int.class, boolean.class, boolean.class, String.class},
+                    1, false, false, "OPAirShare");
+            DiscoverySession.internal(() -> {
+                invokeInt("k", new Class<?>[]{cls("apk")}, idleOptions);
+                return invokeInt("k", new Class<?>[]{cls("apk")}, activeOptions);
+            });
+            Log.i(TAG, "DISCOVERY_WAKEUP refreshed BLE/NSD discovery for share panel");
+        } catch (Throwable failure) {
+            Log.w(TAG, "DISCOVERY_WAKEUP refresh failed", failure);
         }
     }
 
@@ -615,6 +671,23 @@ public final class ProviderApi {
         }
     }
 
+    private static boolean copyRegularFile(java.io.FileInputStream input, FileOutputStream output,
+            long offset) throws java.io.IOException {
+        try {
+            android.os.FileUtils.copy(input.getFD(), output.getFD());
+            return true;
+        } catch (java.io.IOException failure) {
+            // Some provider filesystems reject kernel copies. Rewind both sides before retrying.
+            if (!(failure.getCause() instanceof android.system.ErrnoException error)) throw failure;
+            if (error.errno != android.system.OsConstants.EINVAL
+                    && error.errno != android.system.OsConstants.EOPNOTSUPP
+                    && error.errno != android.system.OsConstants.ENOSYS) throw failure;
+            input.getChannel().position(offset);
+            output.getChannel().truncate(0).position(0);
+            return false;
+        }
+    }
+
     public static void sendFiles(JSONArray names, List<ParcelFileDescriptor> files, long targetId) {
         sendFiles(names, files, targetId, UUID.randomUUID().toString());
     }
@@ -629,6 +702,9 @@ public final class ProviderApi {
         try {
             lease = OUTGOING.begin(targetId, directory, session);
             JSONArray uris = new JSONArray();
+            long startedAt = android.os.SystemClock.elapsedRealtime();
+            long bytes = 0;
+            byte[] buffer = null;
             for (int i = 0; i < files.size(); i++) {
                 String name = names.getJSONObject(i).optString("name", "shared-file");
                 name = new File(name).getName();
@@ -636,11 +712,20 @@ public final class ProviderApi {
                 File file = new File(directory, name);
                 int duplicate = 1;
                 while (file.exists()) file = new File(directory, duplicate++ + "-" + name);
-                try (InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(files.get(i));
+                ParcelFileDescriptor descriptor = files.get(i);
+                long size = descriptor.getStatSize();
+                try (var input = new ParcelFileDescriptor.AutoCloseInputStream(descriptor);
                      FileOutputStream output = new FileOutputStream(file)) {
-                    byte[] buffer = new byte[65536];
-                    int count;
-                    while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                    long offset = size > 0 ? input.getChannel().position() : 0;
+                    if (size <= 0 || !copyRegularFile(input, output, offset)) {
+                        if (buffer == null) buffer = new byte[1024 * 1024];
+                        int count;
+                        while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                    }
+                    if (descriptor.canDetectErrors()) descriptor.checkError();
+                    if (size > 0 && file.length() != size - offset)
+                        throw new java.io.IOException("文件大小已变化，请重新选择发送文件");
+                    bytes = Math.addExact(bytes, file.length());
                 }
                 if (modern()) {
                     OutgoingTransfers.Lease<File> owner = lease;
@@ -650,6 +735,7 @@ public final class ProviderApi {
                 }
                 uris.put(Uri.fromFile(file).toString());
             }
+            lease.submitted(bytes, startedAt, android.os.SystemClock.elapsedRealtime());
             sendContent(uris, null, targetId, lease);
             submitted = true;
         } catch (Exception e) {

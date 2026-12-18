@@ -14,7 +14,7 @@ KernelSU 中统一显示 **OPAirDrop PME110**，模块 ID 为 `opairshare_pme110
 | 旧模块 | 合并后的功能 |
 | --- | --- |
 | Unlock CN GMS (`com.fei_ke.unlockcngms`) | 国行 GMS feature 配置过滤 |
-| vivo Mosey PME110 (`mosey_pme110`) | Mosey 系统应用层、权限与 VINTF |
+| vivo Mosey PME110 (`mosey_pme110`) | 校验本机 Mosey 系统应用层、权限与 VINTF，适配已安装的 27391 / 60715 |
 | Mosey Stack PME110 (`mosey_stack_pme110`) | 原厂 MTK 服务、生命周期、设置及 WebUI |
 
 同时随包管理 OShare / Mosey 的 LSPosed 桥接 APK、精确内核的 Wonder 绑定模块和发现保活脚本。
@@ -24,30 +24,31 @@ KernelSU 中统一显示 **OPAirDrop PME110**，模块 ID 为 `opairshare_pme110
 ## 当前验证范围
 
 - PME110、MT6993、Android 17。
-- 精确内核：`6.12.69-android16-6-g242e1a07f878-ab15865446-4k`。
-- 当前生效的 Mosey：`27391` / `1.0.927074190`。
-- 用户已在原运行会话确认 Mac → 手机、手机 → Mac 均可传输。
-- 合并版复用该会话的 MTK 原厂 daemon / FFI、Wonder 绑定源码及 v7 收发修复。
-- 新安装器、构建和界面另行验证；**重新开机后的完整启动和长期稳定性尚待实机验证**。
-- 速度记录尚未接入，界面明确显示不可用，不编造统计。
+- 新内核 `6.12.69-android16-6-gb1d12d482d76-ab16966461-4k` 对应 Mosey `60715` / `1.0.980159239`；旧内核 `6.12.69-android16-6-g242e1a07f878-ab15865446-4k` 对应 Mosey `27391` / `1.0.927074190`，两者分别随包提供精确构建的 Wonder 绑定。
+- 新内核会话已确认服务注册、双向发现与真实传输；1 MiB 与 128 MiB 文件双向校验通过，手机 → Mac 的 128 MiB 实测约 12.27 MB/s（Ch 149）。
+- 60715 的本地 Binder 兼容由随包 `libmosey_local_service.so` 提供，27391 不加载该 shim。
+- **重新开机后的完整自动安装与长期稳定性仍需在具备持久 root 的设备上验证**，不能把当前运行会话成功等同于冷启动验收。
+- 测试版 WebUI 按相邻两次 mosey0 字节计数显示收发速率，含发现与协议流量。计数器重置或接口重建后重新采样，暂不记录文件传输历史。
 
-这是特定设备现有环境的 **迁移版**，不是通用 MTK 模块或全新设备的一键安装器。
+这是特定设备和已初始化 Mosey 环境的 **迁移版**，不是通用 MTK 模块或全新设备的一键安装器。
 它不包含 root 提权工具；临时 root 在重启后会消失，安装器不会重启设备。
 
 ## 安装与升级
 
-1. 保留当前已能互传的环境，确认 Mosey 27391、LSPosed 桥接及两个作用域已启用。
-2. 在 KernelSU 安装 Releases 的 `OPAirDrop-PME110-v1.1.4-migration.zip`。
-3. 安装器检查精确设备和内核、包内 SHA256、系统分包及原厂服务哈希，再从本机导入。
+1. 确认已初始化 Mosey，且当前生效版本与内核匹配：新内核为 60715，旧内核为 27391；同时确认已安装并启用 LSPosed。
+2. 在 KernelSU 安装 `OPAirDrop-PME110-v1.1.6-migration.zip`。
+3. 安装器检查精确设备和内核、包内 SHA256、系统 Mosey 分包及原厂服务哈希，再从本机导入 daemon / FFI 和 GMS 配置。
 4. 三个旧模块与桥接 APK 备份到 `/data/adb/opairshare_pme110/backups/`，路径记录在 `latest-backup`。
 5. 完成后旧模块标记为停用并待移除，在下一次启动由 KernelSU 完成替换。
    当前会话的挂载、原厂服务和已加载驱动继续保留，不会被安装器中断。
+
+首次安装不要求桥接 APK 已存在。开机后模块会安装随包的 OShare 桥接并配置 LSPosed 的 OShare、Mosey 两个作用域；首次自动配置完成后需要再重启一次，LSPosed 才会加载新作用域。
 
 **使用临时 root 时不要为这次安装立即重启。** 新模块的系统挂载和自动服务需要在后续具备
 root 与模块加载条件的启动中生效。重新获取临时 root 属于你的 root 环境，不由本项目处理。
 在新模块完成接管前，不能把安装成功等同于冷启动验证完成。
 
-发布包不携带厂商 Mosey APK、daemon 或 FFI，安装时从自己的已有环境导入并校验。
+发布包不携带厂商 Mosey APK、daemon 或 FFI，安装时从自己的已有环境校验或导入。
 缺少输入时停止安装并保留旧模块，不下载替代文件。
 
 若要取消尚未生效的迁移，先在管理器移除新模块，并恢复三个旧模块的启用状态、取消待移除。
@@ -58,12 +59,56 @@ root 与模块加载条件的启动中生效。重新获取临时 root 属于你
 ## 设置与关于
 
 从支持 KernelSU WebUI 的管理器打开模块，可查看服务、设置名称及接收位置、读取或导出日志。
+
+测试版需配套更新桥接 APK 和 WebUI。设置中的「跟随 OPPO 互传接收范围」默认关闭。开启后，仅当系统互传选择「所有人（10 分钟）」时，OShare 桥接才接收新的 Apple 邀请。切回联系人、关闭或无法读取范围时，待确认邀请会失效，进行中的传输可继续。Quick Share 独立接收由其自身设置管理。此策略仅管理桥接接收，底层服务仍按 PME110 原有策略运行。
+
+接收邀请有完整大小估计时显示总量。暂存文件与正式副本可能同时占用空间，容量不足时提示清理。分享排障信息可选「导出脱敏摘要」，仅写入模块版本、模式和服务状态。原始日志保留独立导出入口。
 关于页显示 **作者：weijuns**，下面列出原作者致谢与来源。
 设置通过桥接实际读取的 `Settings.Global` 保存，不再使用早期原型的独立文本文件。
 
-请保持手机 **Wi-Fi 和蓝牙开启**。底层 `mosey0` 存在或界面能发现 Mac，并不代表
-原厂发送准备条件已经满足；本次曾在 Wi-Fi 关闭时出现看得到但发送与取消卡住，
-开启后重新发送完成。不能用服务存在或接口 UP 代替实际收发验收。
+## 速度与网络策略（v1.1.6）
+
+AirDrop 的 AWDL 信道与手机自己的 Wi-Fi / 热点互相影响，本模块按下表自动选择信道。**手机端实测，不是理论值。**
+
+| 手机当前状态 | AWDL 信道 | 实测/预期速度 | 说明 |
+| --- | --- | --- | --- |
+| Wi-Fi 关闭，无热点 | 5GHz Ch 149 | 约 10 MB/s（手机→Mac 32 MiB 实测 10.3 MB/s，Mac→手机约 5 MB/s） | 关闭 Wi-Fi 也能用，模块会绕过 Mosey 对 Wi-Fi 开关的等待 |
+| 连 2.4GHz Wi-Fi | 5GHz Ch 149 | 同上 | 最佳组合，STA 与 AWDL 不同频段，互不干扰 |
+| 连 5GHz Wi-Fi，策略为「传输期间暂停 5GHz Wi-Fi」（**默认**） | 5GHz Ch 149 | 同上 | 暂停手机连接路由器的 5GHz Wi-Fi，见下文 |
+| 连 5GHz Wi-Fi，策略为「保持 5GHz Wi-Fi 连接」 | 2.4GHz Ch 6 | 约 0.3~1 MB/s | 不断网，但慢。慢的原因在 Mac 一侧，见下文 |
+| 开 5GHz 热点 | 2.4GHz Ch 6 | 较慢 | 5GHz 热点与 5GHz AWDL 不能同时存在，AWDL 自动让出 |
+| 开 2.4GHz 热点 | 5GHz Ch 149 | 同「Wi-Fi 关闭」 | 异频段，可共存 |
+
+### 「传输期间暂停 5GHz Wi-Fi」是什么意思
+
+设置位置：WebUI → 设置 → 5GHz Wi-Fi 传输策略。默认即为此项。
+
+- **只影响手机自己去连路由器的 5GHz Wi-Fi**（手机作为客户端），通过 `cmd wifi start-restricting-auto-join-to-subscription-id` 暂停自动加入。
+- **不影响手机热点**：热点开着、Mac 或手表已连到手机热点时，它们不会被断开。
+- 手机连的是 2.4GHz Wi-Fi 时什么都不做。
+- 开启 5GHz 热点、切回「保持 5GHz Wi-Fi 连接」或模块停止时，会自动恢复 Wi-Fi 自动连接。
+- 该策略并非只在文件传输的几秒内生效：只要模块在运行且手机连着 5GHz Wi-Fi，就会暂停它，之后手机会连回 2.4GHz 或保持断开。不想断开 5GHz Wi-Fi 的话请选「保持 5GHz Wi-Fi 连接」，代价是速度明显下降。
+
+### 为什么 2.4GHz Ch 6 会慢
+
+MTK Wonder 在 Ch 6 上的物理速率并不低（HT20 2SS MCS11，约 78 Mbps）。慢的原因是 Mac 一侧：Mac 自己连着 5GHz Wi-Fi 时，只给 AWDL 的 Ch 6 分配 16 个时隙中的 1~3 个，而且时隙零散，导致 TCP 重传和长时间等待。这不是手机端能单独修好的。
+
+### 已修复的问题
+
+- **A-MSDU 丢包**：MTK Wonder 的 `wondertap0` 只支持 MTU 1500，Mosey 60715 默认开启 A-MSDU Jumbo 会导致大于 1500 字节的帧全部丢失。模块在 `StartMoseyConfig` 里固定 `daemon_amsdu=false`。
+- **5GHz 热点看不见**：AWDL 占着 5GHz 信道时，`ap0` 会一直卡在 `REQING_CHANNEL`，不发 Beacon。现在检测到 5GHz 热点后 AWDL 自动切到 Ch 6，热点约 46 ms 内恢复。
+- **开 5GHz 热点后发送一直「等待对方接收」**：Mosey 60715 的 `byo.a` 共存检查此前被错误的参数判断绕过。已按字节码修正，热点开着也能发送。
+- **2.4GHz 热点连不上**：之前热点频率未读出时被误判为 5GHz，导致 AWDL 不让出信道。现在会读取 SoftAP 配置的频段再判断。
+- **软重启后搜不到设备、手机卡顿**：软重启会清掉对 Mosey 的系统挂载，Mosey 降级为普通应用，缺少 `BLUETOOTH_PRIVILEGED`、`NETWORK_FACTORY` 等权限。安装时会从本机已安装的 Mosey 生成系统特权层（不下载、不随包携带厂商 APK），并随包提供权限白名单 XML。
+- **重启 `mosey_server` 后速度异常**：`mosey0` 地址变化后会重建 NetworkAgent。
+
+### 使用注意
+
+- 请保持手机 **蓝牙开启**。Wi-Fi 可开可关。
+- 底层 `mosey0` 存在或界面能发现 Mac，并不代表发送条件已经满足，请以实际收发为准。
+- 附近有其他 Mac 时，它们可能成为 AWDL 主控并压缩 Ch 149 的时隙，起步几秒偶尔偏慢，传输开始后会恢复。
+- 软重启（KernelSU）可以使用；**不要整机重启**，临时 root 会丢失。
+- **尚未在冷启动（整机重启并重新获取 root）后做完整验收**，这一点仍需要在具备持久 root 的设备上验证。
 
 Mac 的接收提示由 macOS 呈现。实测曾遇到状态栏软件影响提示，关闭该软件后接收弹窗恢复；
 不应据此更换手机驱动。
@@ -90,7 +135,8 @@ python3 tools/pme110/check_runtime.py module/companion/OShareAirDrop.apk
 # 连接测试手机，实际执行不读取缓存的设备列表与接收界面解析：
 python3 tools/pme110/smoke_android.py
 
-# 按 kernel/mtk-pme110/README.md 构建精确内核绑定并复制到 module/kernel/。
+# 按 kernel/mtk-pme110/README.md 构建精确内核绑定，分别放入
+# module/kernel/15865446/ 与 module/kernel/16966461/。
 python3 tests/pme110/test_migration.py
 python3 tools/pme110/build.py package
 ```

@@ -4,6 +4,8 @@ MODDIR=${0%/bin/*}
 . "$MODDIR/bin/common.sh"
 echo "Model: $(getprop ro.product.model)"
 echo "Kernel: $(uname -r)"
+echo "Expected kernel: $EXPECTED_KERNEL"
+echo "Active Mosey version: $(active_mosey_version) (expected $EXPECTED_MOSEY)"
 echo "Boot ID: $(cat /proc/sys/kernel/random/boot_id)"
 echo "SELinux: $(getenforce)"
 echo "Daemon: $(pidof mosey_server)"

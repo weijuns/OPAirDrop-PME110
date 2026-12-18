@@ -78,7 +78,8 @@ public final class IncomingTransfers<T> {
             task.phase = "publishing";
         } else if (finalFlag || isFailure(status)) {
             finish(task, status == 1008 ? "rejected" : status == 1009 || status == 1018
-                    ? "cancelled" : status == 1010 ? "expired" : "failed", "");
+                    ? "cancelled" : status == 1010 ? "expired" : "failed",
+                    status == 1013 ? "本机存储空间不足，请清理空间后让对方重新发送" : "");
         } else if (status == 1017) {
             task.phase = "verifying";
         } else if (status != 1002) {

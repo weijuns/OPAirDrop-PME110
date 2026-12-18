@@ -530,16 +530,33 @@ public final class OShareReceiveBridge {
             JSONArray files = json.optJSONArray("files");
             if (files != null && files.length() > 0) {
                 text.append("\n").append(files.length()).append(" 个文件");
-                long size = 0; boolean known = true;
+                long size = 0;
+                boolean known = true;
+                boolean estimated = false;
                 for (int i = 0; i < files.length(); i++) {
                     JSONObject file = files.optJSONObject(i);
                     if (file == null) { known = false; continue; }
                     long bytes = file.optLong("size", -1);
-                    if (bytes < 0 || Long.MAX_VALUE - size < bytes) known = false; else size += bytes;
+                    if (bytes < 0 && pending()) {
+                        bytes = file.optLong("estimatedSize", -1);
+                        estimated = true;
+                        if (bytes == 0) known = false;
+                    }
+                    if (bytes < 0 || Long.MAX_VALUE - size < bytes) known = false;
+                    else size += bytes;
                     if (i < 3) text.append("\n").append(file.optString("name", "文件"));
                 }
                 if (files.length() > 3) text.append("\n…");
-                if (known) text.append("\n").append(android.text.format.Formatter.formatShortFileSize(app, size));
+                if (known) {
+                    text.append(estimated ? "\n预计共 " : "\n共 ")
+                            .append(android.text.format.Formatter.formatShortFileSize(app, size));
+                    // Staging and MediaStore copies coexist until the whole batch commits.
+                    long available = json.optLong("availableBytes", -1);
+                    if (pending() && available > 0 && size > available / 2) {
+                        text.append("\n剩余 ").append(android.text.format.Formatter.formatShortFileSize(app, available))
+                                .append("，暂存和保存可能需要两倍文件空间，请先清理存储。");
+                    }
+                }
             } else text.append("\n文件信息未知");
             String message = json.optString("message");
             if (!message.isEmpty()) text.append("\n").append(message);

@@ -4,13 +4,15 @@ package com.tlsu.oshareairdrop;
 final class SendUiState {
     final String session;
     int status, progress;
-    boolean terminal, cancelling;
+    boolean terminal, cancelling, awaitingConfirmation;
     SendUiState(String session) { this.session = session; }
     boolean matches(String token) { return session.equals(token); }
     boolean update(String token, int value, double percent, boolean finalFlag) {
         if (!matches(token) || terminal) return false;
         status = value;
-        progress = value == 1006 ? 100 : (int) OutgoingTransfers.progress(percent);
+        double measured = OutgoingTransfers.progress(percent);
+        awaitingConfirmation = value == 1005 && measured >= 100;
+        progress = value == 1006 ? 100 : (int) Math.min(99, measured);
         terminal = OutgoingTransfers.isTerminal(value, finalFlag);
         return true;
     }
@@ -31,9 +33,10 @@ final class SendUiState {
             }
         }
         if (cancelling) return "正在取消";
+        if (awaitingConfirmation) return "等待对方确认";
         String pending = AirDropPresentation.pendingLabel(status);
         if (pending != null) return pending;
         return status == 1005 ? "正在发送 " + progress + "%" : "正在准备发送";
     }
-    String capsule() { return status == 1005 && !terminal && !cancelling ? progress + "%" : label(); }
+    String capsule() { return status == 1005 && !terminal && !cancelling && !awaitingConfirmation ? progress + "%" : label(); }
 }

@@ -13,10 +13,16 @@ public final class SendUiStateTest {
         task.update(task.session, 1005, 42.9, false);
         check(task.capsule().equals("42%"), "progress");
         check(!task.submitted() && task.status == 1005, "late submission regressed progress");
+        task.update(task.session, 1005, 100, false);
+        check(!task.terminal && task.progress == 99 && task.awaitingConfirmation,
+                "buffered sender progress claimed completion");
+        check(task.label().equals("等待对方确认") && task.capsule().equals("等待对方确认"),
+                "sender must wait for remote completion");
         task.cancelling = true;
         check(task.capsule().equals("正在取消"), "cancel state");
         task.update(task.session, 1006, 99, false);
-        check(task.terminal && task.progress == 100 && task.label().equals("发送完成"), "success normalization");
+        check(task.terminal && task.progress == 100 && !task.awaitingConfirmation
+                && task.label().equals("发送完成"), "success normalization");
         check(!task.update(task.session, 1005, 20, false), "terminal task revived");
         check(!task.submitted(), "late submission revived result");
         int[] statuses = {1008,1009,1018,1010,1013,1007};

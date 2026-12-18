@@ -124,6 +124,7 @@ public final class IncomingTransfersTest {
             String phase = status == 1008 ? "rejected" : status == 1009 || status == 1018
                     ? "cancelled" : status == 1010 ? "expired" : "failed";
             check(task.terminal && task.phase.equals(phase) && !tasks.busy(), "failure mapping incorrect for " + status);
+            if (status == 1013) check(task.message.contains("本机存储空间不足"), "missing local capacity explanation");
         }
         IncomingTransfers<String> tasks = new IncomingTransfers<>();
         IncomingTransfers.Task<String> task = tasks.request(10, "sender", 0);

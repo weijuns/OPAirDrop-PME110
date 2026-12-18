@@ -186,7 +186,15 @@ final class IncomingReceiver {
             else if (source != null) for (int i = 0; i < source.length(); i++) {
                 JSONObject file = source.getJSONObject(i);
                 display.put(new JSONObject().put("name", file.getString("name"))
-                        .put("size", file.optLong("size", -1)).put("mime", file.optString("mime")));
+                        .put("size", file.optLong("size", -1)).put("mime", file.optString("mime"))
+                        .put("estimatedSize", file.optLong("estimatedSize", -1)));
+            }
+            if ("pending".equals(task.phase)) {
+                // Query storage on the bridge worker, never on the dialog thread.
+                try {
+                    long available = android.os.Environment.getExternalStorageDirectory().getUsableSpace();
+                    if (available > 0) event.put("availableBytes", available);
+                } catch (SecurityException ignored) { /* Capacity is optional. */ }
             }
             event.put("incoming", true).put("session", task.session).put("status", task.status)
                     .put("phase", task.phase).put("progress", task.progress).put("terminal", task.terminal)

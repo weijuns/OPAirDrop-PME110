@@ -150,7 +150,9 @@ public final class Entry extends XposedModule {
             NativeNetworkLease.install(this, ProviderHolder.loader());
             hookPermissionActivity(ProviderHolder.loader());
             BridgeMessenger.install(app);
-            if (Mosey27391.supported(ProviderHolder.loader())) OwnedOutgoingFiles.install(this, ProviderHolder.loader());
+            if (Mosey27391.supported(ProviderHolder.loader())) {
+                OwnedOutgoingFiles.install(this, ProviderHolder.loader());
+            }
             if (Mosey27391.supported(ProviderHolder.loader())) {
                 try { ModernDiscovery.install(this, ProviderHolder.loader()); }
                 catch (Throwable failure) { log(Log.ERROR, TAG, "27391 discovery lifecycle unavailable", failure); }
@@ -189,6 +191,7 @@ public final class Entry extends XposedModule {
     }
 
     private void hookDiscoveryChannels(ClassLoader loader, Context context) {
+        if (Mosey27391.supported(loader)) return;
         try {
             Class<?> controller = loader.loadClass("byt");
             Method start = controller.getDeclaredMethod("i", java.util.List.class,
@@ -203,24 +206,36 @@ public final class Entry extends XposedModule {
                             .getMethod("get", String.class, String.class)
                             .invoke(null, "debug." + "op" + "13.discovery", "");
                 }
+                java.util.List<?> requested = (java.util.List<?>) chain.getArg(0);
+                int override = NativeNetworkLease.selectedChannel();
+                if (policy.isEmpty() && NativeNetworkLease.ownsSession()
+                        && (override == 6 || override == 149)) {
+                    policy = "auto";
+                }
                 android.net.wifi.WifiManager wifi = (android.net.wifi.WifiManager)
                         context.getSystemService(Context.WIFI_SERVICE);
                 android.net.wifi.WifiInfo info = wifi.getConnectionInfo();
-                java.util.List<?> requested = (java.util.List<?>) chain.getArg(0);
-                java.util.List<?> selected = DiscoveryChannels.select(policy,
-                        info == null ? 0 : info.getFrequency(), wifi.isWifiEnabled() && info != null
-                        && info.getSupplicantState() == android.net.wifi.SupplicantState.COMPLETED, requested);
+                boolean connected = wifi.isWifiEnabled() && info != null
+                        && info.getSupplicantState() == android.net.wifi.SupplicantState.COMPLETED;
+                java.util.List<?> selected;
+                if (NativeNetworkLease.ownsSession() && NativeNetworkLease.isSoftAp5GhzActive()
+                        && requested != null && !requested.isEmpty()) {
+                    selected = java.util.List.of(6);
+                } else {
+                    selected = DiscoveryChannels.select(policy,
+                            info == null ? 0 : info.getFrequency(), connected, requested, override);
+                }
                 if (selected == requested || selected.equals(requested)) return chain.proceed();
                 Object[] args = chain.getArgs().toArray();
                 args[0] = selected;
-                Log.i(TAG, "DISCOVERY_FIXED149 requested=" + requested + " selected=" + selected
-                        + " policy=" + policy);
-                // Original keepWifi validates STA and the selected list before any mutation.
+                Log.i(TAG, "DISCOVERY_CHANNEL requested=" + requested + " selected=" + selected
+                        + " policy=" + policy + " awdl=" + override
+                        + " softAp5Ghz=" + NativeNetworkLease.isSoftAp5GhzActive());
                 return chain.proceed(args);
             });
-            log(Log.INFO, TAG, "fixed149 discovery hook installed");
+            log(Log.INFO, TAG, "automatic discovery channel hook installed");
         } catch (Throwable t) {
-            log(Log.ERROR, TAG, "fixed149 discovery hook unavailable", t);
+            log(Log.ERROR, TAG, "automatic discovery channel hook unavailable", t);
         }
     }
 

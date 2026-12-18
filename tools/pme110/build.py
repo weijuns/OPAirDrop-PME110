@@ -118,6 +118,8 @@ def package():
     module = ROOT/'module'
     verify_runtime_apk(module/'companion/OShareAirDrop.apk')
     for required in ['companion/OShareAirDrop.apk', 'kernel/mtk_wonder_bind.ko',
+                     'kernel/15865446/mtk_wonder_bind.ko', 'kernel/16966461/mtk_wonder_bind.ko',
+                     'payload/native/libmosey_local_service.so',
                      'payload/native/lsposed-setup.jar', 'webroot/index.html']:
         if not (module/required).is_file():
             raise SystemExit(f'Missing build output: {required}')

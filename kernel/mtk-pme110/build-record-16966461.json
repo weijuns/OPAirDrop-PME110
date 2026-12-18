@@ -1,0 +1,168 @@
+{
+  "sha256": "83fd7c8c2bef8349625aa21b09bf18940272197131cb031d89fc0a07241cbe00",
+  "headers": "/private/tmp/opair-300.tF9uL6/headers",
+  "compiler": "Apple clang version 21.0.0 (clang-2100.5.3.3)\nTarget: arm64-apple-darwin27.4.0\nThread model: posix\nInstalledDir: /Library/Developer/CommandLineTools/usr/bin\n",
+  "flags": [
+    "/usr/bin/clang",
+    "-target",
+    "aarch64-linux-gnu",
+    "-nostdinc",
+    "-isystem",
+    "/Library/Developer/CommandLineTools/usr/lib/clang/21/include",
+    "-I",
+    "/tmp/opair-300.tF9uL6/headers/arch/arm64/include",
+    "-I",
+    "/tmp/opair-300.tF9uL6/headers/arch/arm64/include/generated",
+    "-I",
+    "/tmp/opair-300.tF9uL6/headers/include",
+    "-I",
+    "/tmp/opair-300.tF9uL6/headers/arch/arm64/include/uapi",
+    "-I",
+    "/tmp/opair-300.tF9uL6/headers/arch/arm64/include/generated/uapi",
+    "-I",
+    "/tmp/opair-300.tF9uL6/headers/include/uapi",
+    "-I",
+    "/tmp/opair-300.tF9uL6/headers/include/generated/uapi",
+    "-include",
+    "/tmp/opair-300.tF9uL6/headers/include/linux/kconfig.h",
+    "-include",
+    "/tmp/opair-300.tF9uL6/headers/include/linux/compiler_types.h",
+    "-D__KERNEL__",
+    "-DMODULE",
+    "-DKBUILD_MODNAME=\"mtk_wonder_bind\"",
+    "-DKBUILD_BASENAME=\"mtk_wonder_bind\"",
+    "-mgeneral-regs-only",
+    "-ffreestanding",
+    "-fno-pic",
+    "-fno-stack-protector",
+    "-fsanitize=kcfi",
+    "-fsanitize-cfi-icall-experimental-normalize-integers",
+    "-O2",
+    "-Wall",
+    "-Werror"
+  ],
+  "imports": {
+    "of_find_device_by_node": {
+      "crc": 164419987,
+      "sources": [
+        "/tmp/opair-300.tF9uL6/donors/mtk-smmuv3-pmu.ko"
+      ]
+    },
+    "kstrdup": {
+      "crc": 986513139,
+      "sources": [
+        "/tmp/opair-300.tF9uL6/donors/inte.ko"
+      ]
+    },
+    "platform_device_put": {
+      "crc": 4047584541,
+      "sources": [
+        "/tmp/opair-300.tF9uL6/donors/oplus_network_satellite_rsmc.ko"
+      ]
+    },
+    "param_ops_bool": {
+      "crc": 3505689451,
+      "sources": [
+        "/tmp/opair-300.tF9uL6/donors/bluetooth.ko"
+      ]
+    },
+    "put_device": {
+      "crc": 3939855674,
+      "sources": [
+        "/tmp/opair-300.tF9uL6/donors/bluetooth.ko"
+      ]
+    },
+    "_printk": {
+      "crc": 381006365,
+      "sources": [
+        "/tmp/opair-300.tF9uL6/donors/mtk-smmuv3-pmu.ko"
+      ]
+    },
+    "platform_device_unregister": {
+      "crc": 4047584541,
+      "sources": [
+        "/tmp/opair-300.tF9uL6/donors/btmtk_uart_unify.ko"
+      ]
+    },
+    "of_find_property": {
+      "crc": 441009236,
+      "sources": [
+        "/tmp/opair-300.tF9uL6/donors/oplus_network_satellite_rsmc.ko"
+      ]
+    },
+    "platform_device_alloc": {
+      "crc": 100235907,
+      "sources": [
+        "/tmp/opair-300.tF9uL6/donors/btmtk_uart_unify.ko"
+      ]
+    },
+    "platform_device_add": {
+      "crc": 3359830732,
+      "sources": [
+        "/tmp/opair-300.tF9uL6/donors/btmtk_uart_unify.ko"
+      ]
+    },
+    "kmalloc_caches": {
+      "crc": 1405484166,
+      "sources": [
+        "/tmp/opair-300.tF9uL6/donors/gz_tz_system.ko"
+      ]
+    },
+    "param_ops_charp": {
+      "crc": 3505689451,
+      "sources": [
+        "/tmp/opair-300.tF9uL6/donors/wlan_drv_gen4m_6993_6653.ko"
+      ]
+    },
+    "__kmalloc_cache_noprof": {
+      "crc": 792047100,
+      "sources": [
+        "/tmp/opair-300.tF9uL6/donors/gz_tz_system.ko"
+      ]
+    },
+    "mem_alloc_profiling_key": {
+      "crc": 2397147789,
+      "sources": [
+        "/tmp/opair-300.tF9uL6/donors/gz_tz_system.ko"
+      ]
+    },
+    "kfree": {
+      "crc": 825597584,
+      "sources": [
+        "/tmp/opair-300.tF9uL6/donors/gz_tz_system.ko"
+      ]
+    },
+    "of_add_property": {
+      "crc": 1328152259,
+      "sources": [
+        "active boot_b Image SHA256 export-table index 4114"
+      ]
+    },
+    "module_layout": {
+      "crc": 2038377278,
+      "sources": [
+        "active boot_b Image SHA256 export-table index 2172"
+      ]
+    },
+    "of_remove_property": {
+      "crc": 1328152259,
+      "sources": [
+        "active boot_b Image SHA256 export-table index 4206"
+      ]
+    },
+    "of_get_next_child": {
+      "crc": 237692090,
+      "sources": [
+        "/tmp/opair-300.tF9uL6/donors/met.ko"
+      ]
+    },
+    "of_find_node_opts_by_path": {
+      "crc": 3073841476,
+      "sources": [
+        "/tmp/opair-300.tF9uL6/donors/met.ko"
+      ]
+    }
+  },
+  "source_sha256": "9a52cf61cde4c6ad5de723ef8883ff4eb391ac91c010aa253e12f7fe307ac1ce",
+  "status": "built; not proof of device acceptance or successful radio operation"
+}

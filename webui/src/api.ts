@@ -2,9 +2,18 @@ export type Toggle='on'|'off';
 export type Scope='auto'|'same149';
 export type Profile='fast'|'vht'|'on'|'off';
 export type ShareMode='quickshare'|'oshare'|'both';
+export type Wifi5gMode='coexist'|'disconnect5g';
 const shareModes:ShareMode[]=['quickshare','oshare','both'];
+const wifi5gModes:Wifi5gMode[]=['coexist','disconnect5g'];
 export interface Config {coexist:Toggle;scope:Scope;profile:Profile;autostart:Toggle}
-export interface Status extends Config {share_mode:ShareMode;share_mode_active:ShareMode;coexist_requested?:Toggle;coexist_reason?:string;version:string;airdrop_name:string;airdrop_name_default:string;airdrop_name_custom:string;receive_directory:string;ready:Toggle;editable:Toggle;session:Toggle;frequency:string;channel:string;network:string;radio:string;matcher:string;pending:string;phy:string;mcs:string;nss:string;batch:string;collect:string;callback:Toggle;awdl:string;quickshare:string;oshare:string}
+export interface Status extends Config {
+ kernel?:string;
+ expected_kernel?:string;
+ mosey_version?:string;
+ expected_mosey?:string;
+ follow_oshare?:Toggle;
+ visibility?:'closed'|'contacts'|'everyone'|'unknown';
+ share_mode:ShareMode;share_mode_active:ShareMode;wifi5g_mode?:Wifi5gMode;coexist_requested?:Toggle;coexist_reason?:string;version:string;airdrop_name:string;airdrop_name_default:string;airdrop_name_custom:string;receive_directory:string;ready:Toggle;editable:Toggle;session:Toggle;frequency:string;channel:string;network:string;radio:string;matcher:string;pending:string;phy:string;mcs:string;nss:string;batch:string;collect:string;callback:Toggle;awdl:string;quickshare:string;oshare:string}
 const allowed={coexist:['on'],scope:['auto'],profile:['fast','vht','on','off'],autostart:['on','off']};
 export class ApiError extends Error {constructor(public code:number,message:string){super(message)}}
 const command='/system/bin/sh /data/adb/modules/opairshare_pme110/bin/settings.sh';
@@ -44,14 +53,22 @@ async function exec(args:string):Promise<string>{
 }
 export const API={
  async status():Promise<Status>{return parseStatus(await exec('status'));},
+ async followOShare(enabled:boolean):Promise<Status>{
+  const value=enabled?'on':'off';
+  const actual=parseStatus(await exec('follow-oshare '+value));
+  if(actual.follow_oshare!==value)throw new ApiError(-4,'接收范围设置未生效，请刷新核对');
+  return actual;
+ },
  async saveShareMode(mode:ShareMode):Promise<Status>{if(!shareModes.includes(mode))throw new ApiError(2,'分享入口超出允许范围');const actual=parseStatus(await exec(`share-mode ${mode}`));if(actual.share_mode!==mode)throw new ApiError(-4,'分享入口读回结果与保存值不一致，请刷新核对');return actual;},
+ async saveWifi5gMode(mode:Wifi5gMode):Promise<Status>{if(!wifi5gModes.includes(mode))throw new ApiError(2,'5GHz Wi-Fi 策略超出允许范围');const actual=parseStatus(await exec(`wifi5g-mode ${mode}`));if(actual.wifi5g_mode!==mode)throw new ApiError(-4,'5GHz Wi-Fi 策略读回结果与保存值不一致，请刷新核对');return actual;},
  async save(config:Config):Promise<Status>{validate(config);const actual=parseStatus(await exec(`apply ${config.coexist} ${config.scope} ${config.profile} ${config.autostart}`));if(!equal(configOf(actual),config))throw new ApiError(-4,'读回设置与保存值不一致，请核对');return actual;},
  async saveName(value:string):Promise<Status>{const name=value.trim();const hex=nameHex(name);const actual=parseStatus(await exec(hex?`name-set ${hex}`:'name-reset'));if(actual.airdrop_name_custom!==name)throw new ApiError(-4,'名称读回结果与保存值不一致，请刷新核对');return actual;},
  async saveDirectory(value:string):Promise<Status>{const path=value.trim();const hex=directoryHex(path);const actual=parseStatus(await exec(hex?`receive-directory-set ${hex}`:'receive-directory-reset'));if(actual.receive_directory!==path)throw new ApiError(-4,'目录读回结果与保存值不一致，请刷新核对');return actual;},
  async history():Promise<HistoryData>{const value=JSON.parse(await exec('history'));if(!Array.isArray(value.history)||!value.live)throw new ApiError(-5,'速度记录无法解析');return value;},
- async exportLogs():Promise<string>{const data=JSON.parse(await exec('export-logs'));if(typeof data.path!=='string'||!data.path.startsWith('/sdcard/Download/OPAirShare/'))throw new ApiError(-6,'日志导出路径无效');return data.path;},
+ async exportLogs(summary=false):Promise<string>{const data=JSON.parse(await exec(summary?'export-summary':'export-logs'));if(typeof data.path!=='string'||!data.path.startsWith('/sdcard/Download/OPAirShare/'))throw new ApiError(-6,'日志导出路径无效');return data.path;},
  logs():Promise<string>{return exec('logs');}
 };
 
 export interface SpeedRecord {id:string;started_at:number;duration_s:number;sent_bytes:number;received_bytes:number;peak_tx_bps:number;peak_rx_bps:number;average_tx_bps:number;average_rx_bps:number;tx_bps:number;rx_bps:number;state:string;kind:string}
-export interface HistoryData {recorder:Toggle;live:Partial<SpeedRecord>;history:SpeedRecord[]}
+export interface Counters {index:number; uptime:number; tx:number; rx:number}
+export interface HistoryData {counters?:Counters|null;recorder:Toggle;live:Partial<SpeedRecord>;history:SpeedRecord[]}
