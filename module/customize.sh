@@ -85,6 +85,15 @@ for id in com.fei_ke.unlockcngms mosey_pme110 mosey_stack_pme110; do
         touch "/data/adb/modules/$id/disable" "/data/adb/modules/$id/remove"
     fi
 done
+# Pre-install the bridge APK and register its two LSPosed scopes during module
+# installation so first-time installs only need a single soft reboot.
+if [ -d /data/adb/lspd ] && [ -x /system/bin/pm ] && [ -x /system/bin/app_process ] \
+    && [ -f "$MODPATH/bin/install-oshare.sh" ] && [ -f "$MODPATH/payload/native/lsposed-setup.jar" ]; then
+    sh "$MODPATH/bin/install-oshare.sh" "$MODPATH" install || {
+        rc=$?
+        ui_print "- OShare 预配置返回 $rc，将在下次启动时自动重试"
+    }
+fi
 ui_print "- 已备份旧模块：$BACKUP"
 ui_print "- 合并包已暂存；当前运行会话继续使用已验证配置"
 ui_print "- 不会自动重启。临时 root 会随重启失效，先保留本次会话"
