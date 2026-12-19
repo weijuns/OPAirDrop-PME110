@@ -7,10 +7,44 @@ MODDIR=$MODPATH
 . "$MODPATH/bin/common.sh"
 compatible || abort "仅支持已验证的 PME110 / MT6993 精确内核"
 (cd "$MODPATH" && sha256sum -c SHA256SUMS >/dev/null) || abort "安装包校验失败"
-/system/bin/pm path com.google.android.mosey >/dev/null 2>&1 || abort "缺少已初始化的 Mosey；请先按 README 准备设备"
-active_version=$(active_mosey_version)
-[ "$active_version" = "$EXPECTED_MOSEY" ] || abort "当前生效的 Mosey 为 ${active_version:-未知}，需要已验证的 $EXPECTED_MOSEY"
 [ -f /data/adb/lspd/config/modules_config.db ] || abort "需要已初始化的 LSPosed"
+
+# Full release ZIPs bundle the verified Mosey 60715 priv-app and MTK runtime files
+# so fresh devices do not need to prepare /data/moapp or Mosey manually.
+BUNDLED_MOSEY="$MODPATH/system/system_ext/priv-app/MoseyApp"
+BUNDLED_RUNTIME="$MODPATH/runtime"
+if [ "$EXPECTED_MOSEY" = 60715 ] && [ -f "$BUNDLED_MOSEY/base.apk" ] && [ -f "$BUNDLED_RUNTIME/mosey_server" ]; then
+    check_hash "$BUNDLED_RUNTIME/mosey_server" "$DAEMON_SHA" || abort "内置 MTK 原厂服务校验失败"
+    check_hash "$BUNDLED_RUNTIME/lib64/libmosey_daemon_ffi.so" "$FFI_SHA" || abort "内置 MTK FFI 校验失败"
+    if ! check_hash /data/moapp/mosey_server "$DAEMON_SHA" || ! check_hash /data/moapp/lib64/libmosey_daemon_ffi.so "$FFI_SHA"; then
+        if ! pidof mosey_server >/dev/null 2>&1; then
+            mkdir -p /data/moapp/lib64
+            cp "$BUNDLED_RUNTIME/mosey_server" /data/moapp/mosey_server || abort "安装原厂服务失败"
+            cp "$BUNDLED_RUNTIME/lib64/libmosey_daemon_ffi.so" /data/moapp/lib64/ || abort "安装 FFI 失败"
+            chmod 0755 /data/moapp/mosey_server
+            chmod 0644 /data/moapp/lib64/libmosey_daemon_ffi.so
+            ui_print "- 已自动安装内置 MTK 原厂服务到 /data/moapp"
+        fi
+    fi
+    if [ "$(active_mosey_version)" != "$EXPECTED_MOSEY" ]; then
+        ui_print "- 正在安装内置 Mosey 60715..."
+        if /system/bin/pm install-multiple -r --user 0 "$BUNDLED_MOSEY"/*.apk >> "$STATE/mosey-install.log" 2>&1; then
+            ui_print "- 已安装内置 Mosey 60715"
+        else
+            ui_print "- 警告：Mosey 安装命令失败，将依赖系统特权层挂载生效"
+        fi
+    fi
+    if [ -d "$MODPATH/privapp" ]; then
+        cp -R "$MODPATH/privapp/." "$MODPATH/system/" || ui_print "- 警告：权限白名单复制失败"
+    fi
+fi
+
+if [ ! -f "$BUNDLED_MOSEY/base.apk" ] || [ "$EXPECTED_MOSEY" != 60715 ]; then
+    /system/bin/pm path com.google.android.mosey >/dev/null 2>&1 || abort "缺少已初始化的 Mosey；请先按 README 准备设备"
+    active_version=$(active_mosey_version)
+    [ "$active_version" = "$EXPECTED_MOSEY" ] || abort "当前生效的 Mosey 为 ${active_version:-未知}，需要已验证的 $EXPECTED_MOSEY"
+fi
+
 # Mosey is an existing system application. Validate its installed files without
 # importing or shadowing the vendor app in this module.
 if [ -d /product/priv-app/MoseyApp ]; then
@@ -23,8 +57,10 @@ if [ -d /product/priv-app/MoseyApp ]; then
     check_hash "$MOSEY_APK/split_config.en.apk" 1170711ad580850869de8e52934b2331abb3ab6fd08dceb84ac986c0daf93b5f || abort "语言分包校验失败"
     check_hash "$MOSEY_APK/split_config.xxhdpi.apk" a1a1f058353547ec199888124e58bbc1821a0634076effe82937a6c06a59babd || abort "资源分包校验失败"
 fi
-check_hash /data/moapp/mosey_server "$DAEMON_SHA" || abort "缺少已验证的 MTK 原厂服务；不会回退到旧 vivo 服务"
-check_hash /data/moapp/lib64/libmosey_daemon_ffi.so "$FFI_SHA" || abort "MTK FFI 校验失败"
+if [ ! -f "$BUNDLED_RUNTIME/mosey_server" ] || [ "$EXPECTED_MOSEY" != 60715 ]; then
+    check_hash /data/moapp/mosey_server "$DAEMON_SHA" || abort "缺少已验证的 MTK 原厂服务；不会回退到旧 vivo 服务"
+    check_hash /data/moapp/lib64/libmosey_daemon_ffi.so "$FFI_SHA" || abort "MTK FFI 校验失败"
+fi
 BACKUP=$(cat "$STATE/latest-backup" 2>/dev/null)
 case "$BACKUP" in "$STATE"/backups/*) ;; *) BACKUP=;; esac
 if [ -z "$BACKUP" ] || [ ! -f "$BACKUP/backup-complete" ]; then
@@ -42,16 +78,18 @@ if [ -z "$BACKUP" ] || [ ! -f "$BACKUP/backup-complete" ]; then
     fi
     touch "$BACKUP/backup-complete"
 fi
-mkdir -p "$MODPATH/runtime/lib64"
-cp /data/moapp/mosey_server "$MODPATH/runtime/mosey_server" || abort "导入原厂服务失败"
-cp /data/moapp/lib64/libmosey_daemon_ffi.so "$MODPATH/runtime/lib64/" || abort "导入 FFI 失败"
+if [ ! -f "$BUNDLED_RUNTIME/mosey_server" ] || [ "$EXPECTED_MOSEY" != 60715 ]; then
+    mkdir -p "$MODPATH/runtime/lib64"
+    cp /data/moapp/mosey_server "$MODPATH/runtime/mosey_server" || abort "导入原厂服务失败"
+    cp /data/moapp/lib64/libmosey_daemon_ffi.so "$MODPATH/runtime/lib64/" || abort "导入 FFI 失败"
+fi
 # Preserve GMS policy by regenerating copies of known configuration files only.
 sh "$MODPATH/bin/gms.sh" prepare "$MODPATH" || abort "GMS 配置准备失败"
 # Soft reboots drop the earlier privileged mount of Mosey, which downgrades it to a
 # plain user app (no BLUETOOTH_PRIVILEGED / NETWORK_FACTORY -> no discovery, no mosey0).
 # When no system copy exists, stage the already-installed Mosey APKs from this device
 # as a priv-app overlay. Only local files are used; nothing is downloaded or bundled.
-if [ ! -d /product/priv-app/MoseyApp ] && [ ! -d /system_ext/priv-app/MoseyApp ]; then
+if [ ! -f "$BUNDLED_MOSEY/base.apk" ] && [ ! -d /product/priv-app/MoseyApp ] && [ ! -d /system_ext/priv-app/MoseyApp ]; then
     mosey_base=$(/system/bin/pm path com.google.android.mosey 2>/dev/null | sed -n 's/^package://p' | head -n 1)
     mosey_dir=${mosey_base%/*}
     if [ -n "$mosey_base" ] && [ -f "$mosey_base" ]; then

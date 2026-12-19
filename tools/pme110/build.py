@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import tempfile
 import subprocess
 import urllib.request
 import zipfile
@@ -145,9 +146,49 @@ def package():
     print(f'Packaged {output.name}: {digest(output)}')
 
 
+def package_full(bundle_path: str):
+    bundle = Path(bundle_path).resolve()
+    module = ROOT/'module'
+    verify_runtime_apk(module/'companion/OShareAirDrop.apk')
+    for required in ['companion/OShareAirDrop.apk', 'kernel/mtk_wonder_bind.ko',
+                     'kernel/15865446/mtk_wonder_bind.ko', 'kernel/16966461/mtk_wonder_bind.ko',
+                     'payload/native/libmosey_local_service.so',
+                     'payload/native/lsposed-setup.jar', 'webroot/index.html']:
+        if not (module/required).is_file():
+            raise SystemExit(f'Missing build output: {required}')
+    for required in ['runtime/mosey_server', 'runtime/lib64/libmosey_daemon_ffi.so',
+                     'system/system_ext/priv-app/MoseyApp/base.apk']:
+        if not (bundle/required).is_file():
+            raise SystemExit(f'Missing bundle input: {bundle/required}')
+    license_dir = module/'licenses'
+    license_dir.mkdir(exist_ok=True)
+    for name in ['LICENSE', 'LICENSING.md', 'THIRD_PARTY_NOTICES.md']:
+        shutil.copy2(ROOT/name, license_dir/name)
+    shutil.copytree(ROOT/'LICENSES', license_dir/'LICENSES', dirs_exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='opair-full-') as tmp:
+        stage = Path(tmp)/'module'
+        shutil.copytree(module, stage, ignore=shutil.ignore_patterns('SHA256SUMS', '*.idsig', 'runtime', 'system', 'product', 'gms'))
+        shutil.copytree(bundle/'runtime', stage/'runtime', dirs_exist_ok=True)
+        shutil.copytree(bundle/'system', stage/'system', dirs_exist_ok=True)
+        if (module/'privapp').is_dir():
+            shutil.copytree(module/'privapp', stage/'system', dirs_exist_ok=True)
+        files = sorted(p for p in stage.rglob('*') if p.is_file() and p.name != 'SHA256SUMS' and p.suffix != '.idsig')
+        (stage/'SHA256SUMS').write_text(''.join(f'{digest(p)}  {p.relative_to(stage)}\n' for p in files))
+        output = ROOT/f'build/OPAirDrop-PME110-v{VERSION}.zip'
+        with zipfile.ZipFile(output, 'w', compression=zipfile.ZIP_DEFLATED) as out:
+            for file in files+[stage/'SHA256SUMS']:
+                out.write(file, file.relative_to(stage))
+        (output.with_suffix('.zip.sha256')).write_text(f'{digest(output)}  {output.name}\n')
+        url = f'https://github.com/weijuns/OPAirDrop-PME110/releases/download/v{VERSION}/{output.name}'
+        (ROOT/'build/update.json').write_text(json.dumps(dict(version=VERSION, versionCode=CODE,
+            zipUrl=url, changelog=f'https://github.com/weijuns/OPAirDrop-PME110/releases/download/v{VERSION}/changelog.md'), indent=2)+'\n')
+        print(f'Packaged full {output.name}: {digest(output)}')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['bridge', 'package'])
+    parser.add_argument('action', choices=['bridge', 'package', 'package-full'])
+    parser.add_argument('--bundle', default=str(ROOT/'local-inputs/pme110-bundle'))
     parser.add_argument('--sdk', default=os.environ.get('ANDROID_HOME', str(Path.home()/'Library/Android/sdk')))
     parser.add_argument('--keystore', default=os.environ.get('OPAIR_KEYSTORE'))
     parser.add_argument('--password-file', default=os.environ.get('OPAIR_PASSWORD_FILE'))
@@ -157,5 +198,7 @@ if __name__ == '__main__':
         if not args.keystore or not args.password_file:
             parser.error('Signing requires --keystore and --password-file; private keys stay outside the repo')
         build_bridge(args)
+    elif args.action == 'package-full':
+        package_full(args.bundle)
     else:
         package()
