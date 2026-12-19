@@ -11,6 +11,7 @@ SELF=$MODDIR/bin/discovery-guard.sh
 LOCK=$BASE/discovery-guard.lock
 LOG=$BASE/discovery-guard.log
 APP=com.google.android.mosey
+POLL_SEC=10
 
 owner_pid() {
     guard_pid=$(cat "$LOCK/pid" 2>/dev/null)
@@ -70,9 +71,38 @@ trap cleanup EXIT
 # Children must not remain in adbd's cgroup when USB changes.
 # Root is already the current group on this phone; this is scoped to our process.
 echo $$ > /sys/fs/cgroup/cgroup.procs || { echo 'cannot detach adbd cgroup'; exit 1; }
-echo "$(date '+%F %T') guard started pid=$$"
-last_app=$(pidof "$APP" | awk '{print $1}')
-last_server=$(pidof mosey_server | awk '{print $1}')
+echo "$(date '+%F %T') guard started pid=$$ poll=${POLL_SEC}s"
+
+# Fast /proc-based PID validation to avoid forking pidof/awk on every cycle.
+pid_matches() {
+    _p=$1
+    _want=$2
+    case "$_p" in ''|*[!0-9]*) return 1 ;; esac
+    [ -r "/proc/$_p/comm" ] || return 1
+    read -r _comm < "/proc/$_p/comm" 2>/dev/null || return 1
+    if [ "$_comm" = "$_want" ]; then
+        return 0
+    fi
+    [ -r "/proc/$_p/cmdline" ] || return 1
+    _cmd=$(tr '\000' ' ' < "/proc/$_p/cmdline" 2>/dev/null)
+    case "$_cmd" in
+        *"$_want"*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+get_pid_cached() {
+    _cached=$1
+    _name=$2
+    if pid_matches "$_cached" "$_name"; then
+        echo "$_cached"
+        return 0
+    fi
+    pidof "$_name" 2>/dev/null | { read -r _first _; echo "$_first"; }
+}
+
+last_app=$(pidof "$APP" 2>/dev/null | { read -r _first _; echo "$_first"; })
+last_server=$(pidof mosey_server 2>/dev/null | { read -r _first _; echo "$_first"; })
 last_softap=
 sync_wifi5g_prop() {
     mode=$(getprop debug.opairshare.wifi5g_mode)
@@ -113,18 +143,52 @@ update_softap_prop() {
 reconcile_wifi5g_mode() {
     sync_wifi5g_prop
     if [ "$mode" = disconnect5g ] && [ "$last_softap" != 1 ]; then
-        sta_mhz=$(/system/bin/iw dev wlan0 link 2>/dev/null | sed -n 's/.*freq: \([0-9]*\).*/\1/p')
-        case "$sta_mhz" in ''|*[!0-9]*) sta_mhz=0 ;; esac
-        if [ "$sta_mhz" -ge 5150 ]; then
-            echo "$(date '+%F %T') wifi5g_mode=disconnect5g pausing 5GHz STA (freq=${sta_mhz}MHz) for fast Ch149"
-            run_framework /system/bin/cmd wifi start-restricting-auto-join-to-subscription-id 99999 >/dev/null 2>&1 || true
-            touch "$BASE/wifi5g-restricted"
+        # Skip spawning iw when wlan0 is not operstate=up (e.g. Wi-Fi disabled).
+        wlan_state=down
+        if [ -r /sys/class/net/wlan0/operstate ]; then
+            read -r wlan_state < /sys/class/net/wlan0/operstate 2>/dev/null
+        fi
+        if [ "$wlan_state" = up ]; then
+            sta_mhz=$(/system/bin/iw dev wlan0 link 2>/dev/null | sed -n 's/.*freq: \([0-9]*\).*/\1/p')
+            case "$sta_mhz" in ''|*[!0-9]*) sta_mhz=0 ;; esac
+            if [ "$sta_mhz" -ge 5150 ]; then
+                echo "$(date '+%F %T') wifi5g_mode=disconnect5g pausing 5GHz STA (freq=${sta_mhz}MHz) for fast Ch149"
+                run_framework /system/bin/cmd wifi start-restricting-auto-join-to-subscription-id 99999 >/dev/null 2>&1 || true
+                touch "$BASE/wifi5g-restricted"
+            fi
         fi
     elif [ -f "$BASE/wifi5g-restricted" ]; then
         echo "$(date '+%F %T') wifi5g_mode=$mode softap=$last_softap restoring Wi-Fi auto-join"
         run_framework /system/bin/cmd wifi stop-restricting-auto-join-to-subscription-id >/dev/null 2>&1 || true
         run_framework /system/bin/cmd wifi start-scan >/dev/null 2>&1 || true
         rm -f "$BASE/wifi5g-restricted"
+    fi
+}
+read_app_state() {
+    _p=$1
+    adj=0
+    frozen=0
+    [ -n "$_p" ] || return 0
+    if [ -r "/proc/$_p/oom_score_adj" ]; then
+        read -r adj < "/proc/$_p/oom_score_adj" 2>/dev/null
+        case "$adj" in ''|-|*[!0-9-]*) adj=0 ;; esac
+    fi
+    group=
+    if [ -r "/proc/$_p/cgroup" ]; then
+        while IFS=: read -r _hid _ctrl _path; do
+            if [ "$_hid" = 0 ]; then
+                group=$_path
+                break
+            fi
+        done < "/proc/$_p/cgroup" 2>/dev/null
+    fi
+    if [ -n "$group" ] && [ -r "/sys/fs/cgroup$group/cgroup.events" ]; then
+        while read -r _k _v; do
+            if [ "$_k" = frozen ]; then
+                frozen=$_v
+                break
+            fi
+        done < "/sys/fs/cgroup$group/cgroup.events" 2>/dev/null
     fi
 }
 while [ "$(getprop debug.opairshare.nativenet)" = 1 ] && [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ]; do
@@ -134,7 +198,7 @@ while [ "$(getprop debug.opairshare.nativenet)" = 1 ] && [ ! -e "$MODDIR/disable
         echo "$(date '+%F %T') wonder binding missing; stopping without loading modules"
         exit 1
     fi
-    server_pid=$(pidof mosey_server | awk '{print $1}')
+    server_pid=$(get_pid_cached "$last_server" mosey_server)
     if [ -z "$server_pid" ]; then
         if ! check_hash /data/moapp/lib64/libmosey_daemon_ffi.so "$FFI_SHA"; then
             echo "$(date '+%F %T') unexpected FFI; stopping"; exit 1
@@ -142,19 +206,10 @@ while [ "$(getprop debug.opairshare.nativenet)" = 1 ] && [ ! -e "$MODDIR/disable
         echo "$(date '+%F %T') daemon missing; starting"
         start_daemon >>"$BASE/server.log" 2>&1 </dev/null || exit 1
         sleep 2
-        server_pid=$(pidof mosey_server | awk '{print $1}')
+        server_pid=$(pidof mosey_server 2>/dev/null | { read -r _first _; echo "$_first"; })
     fi
-    app_pid=$(pidof "$APP" | awk '{print $1}')
-    adj=0
-    frozen=0
-    if [ -n "$app_pid" ]; then
-        adj=$(cat "/proc/$app_pid/oom_score_adj" 2>/dev/null)
-        case "$adj" in ''|-|*[!0-9-]*) adj=0 ;; esac
-        group=$(awk -F: '$1 == 0 {print $3}' "/proc/$app_pid/cgroup" 2>/dev/null)
-        if [ -n "$group" ]; then
-            frozen=$(awk '$1 == "frozen" {print $2}' "/sys/fs/cgroup$group/cgroup.events" 2>/dev/null)
-        fi
-    fi
+    app_pid=$(get_pid_cached "$last_app" "$APP")
+    read_app_state "$app_pid"
     reason=
     if [ -z "$app_pid" ]; then reason=missing;
     elif [ "$frozen" = 1 ]; then reason=frozen;
@@ -176,6 +231,6 @@ while [ "$(getprop debug.opairshare.nativenet)" = 1 ] && [ ! -e "$MODDIR/disable
     fi
     last_app=$app_pid
     last_server=$server_pid
-    sleep 3
+    sleep "$POLL_SEC"
 done
 echo "$(date '+%F %T') native test flag off; guard stopped"
