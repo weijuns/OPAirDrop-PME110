@@ -12,6 +12,7 @@ LOCK=$BASE/discovery-guard.lock
 LOG=$BASE/discovery-guard.log
 APP=com.google.android.mosey
 POLL_SEC=10
+POLL_AP_SEC=3
 
 owner_pid() {
     guard_pid=$(cat "$LOCK/pid" 2>/dev/null)
@@ -73,36 +74,40 @@ trap cleanup EXIT
 echo $$ > /sys/fs/cgroup/cgroup.procs || { echo 'cannot detach adbd cgroup'; exit 1; }
 echo "$(date '+%F %T') guard started pid=$$ poll=${POLL_SEC}s"
 
-# Fast /proc-based PID validation to avoid forking pidof/awk on every cycle.
+# Fast /proc-based PID validation to avoid forking pidof/awk/tr on every cycle.
 pid_matches() {
     _p=$1
     _want=$2
     case "$_p" in ''|*[!0-9]*) return 1 ;; esac
     [ -r "/proc/$_p/comm" ] || return 1
-    read -r _comm < "/proc/$_p/comm" 2>/dev/null || return 1
+    IFS= read -r _comm < "/proc/$_p/comm" 2>/dev/null || return 1
     if [ "$_comm" = "$_want" ]; then
         return 0
     fi
+    # Android comm is truncated to 15 chars, so longer names (e.g. com.google.android.mosey)
+    # check argv[0] directly from NUL-delimited cmdline without spawning tr.
     [ -r "/proc/$_p/cmdline" ] || return 1
-    _cmd=$(tr '\000' ' ' < "/proc/$_p/cmdline" 2>/dev/null)
-    case "$_cmd" in
-        *"$_want"*) return 0 ;;
-        *) return 1 ;;
-    esac
+    _cmd=
+    IFS= read -r _cmd < "/proc/$_p/cmdline" 2>/dev/null || [ -n "$_cmd" ] || return 1
+    [ "$_cmd" = "$_want" ]
 }
 
+# Writes the resolved PID to _pid_result without command-substitution subshell forks.
 get_pid_cached() {
     _cached=$1
     _name=$2
     if pid_matches "$_cached" "$_name"; then
-        echo "$_cached"
+        _pid_result=$_cached
         return 0
     fi
-    pidof "$_name" 2>/dev/null | { read -r _first _; echo "$_first"; }
+    _pid_result=$(pidof "$_name" 2>/dev/null)
+    read -r _pid_result _ <<EOF
+$_pid_result
+EOF
 }
 
-last_app=$(pidof "$APP" 2>/dev/null | { read -r _first _; echo "$_first"; })
-last_server=$(pidof mosey_server 2>/dev/null | { read -r _first _; echo "$_first"; })
+get_pid_cached "" "$APP"; last_app=$_pid_result
+get_pid_cached "" mosey_server; last_server=$_pid_result
 last_softap=
 sync_wifi5g_prop() {
     mode=$(getprop debug.opairshare.wifi5g_mode)
@@ -198,7 +203,7 @@ while [ "$(getprop debug.opairshare.nativenet)" = 1 ] && [ ! -e "$MODDIR/disable
         echo "$(date '+%F %T') wonder binding missing; stopping without loading modules"
         exit 1
     fi
-    server_pid=$(get_pid_cached "$last_server" mosey_server)
+    get_pid_cached "$last_server" mosey_server; server_pid=$_pid_result
     if [ -z "$server_pid" ]; then
         if ! check_hash /data/moapp/lib64/libmosey_daemon_ffi.so "$FFI_SHA"; then
             echo "$(date '+%F %T') unexpected FFI; stopping"; exit 1
@@ -206,9 +211,9 @@ while [ "$(getprop debug.opairshare.nativenet)" = 1 ] && [ ! -e "$MODDIR/disable
         echo "$(date '+%F %T') daemon missing; starting"
         start_daemon >>"$BASE/server.log" 2>&1 </dev/null || exit 1
         sleep 2
-        server_pid=$(pidof mosey_server 2>/dev/null | { read -r _first _; echo "$_first"; })
+        get_pid_cached "" mosey_server; server_pid=$_pid_result
     fi
-    app_pid=$(get_pid_cached "$last_app" "$APP")
+    get_pid_cached "$last_app" "$APP"; app_pid=$_pid_result
     read_app_state "$app_pid"
     reason=
     if [ -z "$app_pid" ]; then reason=missing;
@@ -231,6 +236,10 @@ while [ "$(getprop debug.opairshare.nativenet)" = 1 ] && [ ! -e "$MODDIR/disable
     fi
     last_app=$app_pid
     last_server=$server_pid
-    sleep "$POLL_SEC"
+    if [ -d /sys/class/net/ap0 ]; then
+        sleep "$POLL_AP_SEC"
+    else
+        sleep "$POLL_SEC"
+    fi
 done
 echo "$(date '+%F %T') native test flag off; guard stopped"
