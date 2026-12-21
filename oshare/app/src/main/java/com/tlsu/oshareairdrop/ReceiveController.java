@@ -31,9 +31,10 @@ final class ReceiveController {
         try {
             ShareMode mode = ShareModeRuntime.initialize(context);
             modern = Mosey27391.supported(loader);
-            Class<?> controller = loader.loadClass(modern ? "bpo" : "cad");
-            Class<?> options = loader.loadClass(modern ? "aib" : "apj");
-            advertise = controller.getDeclaredMethod("f", options, loader.loadClass(modern ? "ais" : "aqa"));
+            boolean v90343 = Mosey90343.supported(loader);
+            Class<?> controller = loader.loadClass(modern ? "bpo" : (v90343 ? "car" : "cad"));
+            Class<?> options = loader.loadClass(modern ? "aib" : (v90343 ? "apy" : "apj"));
+            advertise = controller.getDeclaredMethod("f", options, loader.loadClass(modern ? "ais" : (v90343 ? "aqo" : "aqa")));
             advertise.setAccessible(true);
             handles.add(module.hook(advertise).intercept(chain -> {
                 Integer disabled = ShareModeRuntime.result("f");
@@ -45,7 +46,7 @@ final class ReceiveController {
                 }
                 return chain.proceed();
             }));
-            handles.add(module.hook(controller.getDeclaredMethod(modern ? "i" : "j", options)).intercept(chain -> {
+            handles.add(module.hook(controller.getDeclaredMethod(modern ? "i" : (v90343 ? "i" : "j"), options)).intercept(chain -> {
                 Integer disabled = ShareModeRuntime.result("j");
                 if (disabled != null) return disabled;
                 if (INTERNAL.get()) return chain.proceed();
@@ -55,7 +56,7 @@ final class ReceiveController {
                 }
                 return chain.proceed();
             }));
-            handles.add(module.hook(controller.getDeclaredMethod(modern ? "g" : "h")).intercept(chain -> {
+            handles.add(module.hook(controller.getDeclaredMethod(modern ? "g" : (v90343 ? "g" : "h"))).intercept(chain -> {
                 Integer disabled = ShareModeRuntime.result("h");
                 if (disabled != null) return disabled;
                 if (INTERNAL.get()) return chain.proceed();
@@ -69,8 +70,9 @@ final class ReceiveController {
                 // Both supported versions combine BLE wakeup and advertising
                 // options here. An admitted native lease owns reception for as
                 // long as the user's receive mode and bridge client allow it.
-                Method wakeup = loader.loadClass(modern ? "brh" : "cej").getDeclaredMethod(modern ? "b" : "a",
-                        Object.class, Object.class, Object.class);
+                Method wakeup = loader.loadClass(modern ? "brh" : (v90343 ? "cfc" : "cej"))
+                        .getDeclaredMethod(modern ? "b" : "a",
+                                Object.class, Object.class, Object.class);
                 handles.add(module.hook(wakeup).intercept(chain -> {
                     Object optionsValue = chain.getArg(1);
                     if (Boolean.FALSE.equals(chain.getArg(0)) && optionsValue != null
@@ -89,7 +91,7 @@ final class ReceiveController {
             // Keep incoming text files byte-for-byte as files. Stock Mosey converts
             // text/* files to TextAttachment and deletes the original after COMPLETE.
             // Attachment IDs limit this change to the task owned by this receiver.
-            if (!modern) handles.add(module.hook(loader.loadClass("sb").getDeclaredMethod("q", loader.loadClass("buq"))).intercept(chain -> {
+            if (!modern && !v90343) handles.add(module.hook(loader.loadClass("sb").getDeclaredMethod("q", loader.loadClass("buq"))).intercept(chain -> {
                 if (owned) {
                     Object wrapper = chain.getArg(0);
                     java.lang.reflect.Field attachment = wrapper.getClass().getDeclaredField("b");

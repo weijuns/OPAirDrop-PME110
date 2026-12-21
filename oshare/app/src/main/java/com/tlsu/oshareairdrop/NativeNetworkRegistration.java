@@ -61,7 +61,9 @@ final class NativeNetworkRegistration {
         Object config = builderClass.getMethod("build").invoke(builder);
         // Reuse stock capabilities (LOWPAN, NOT_METERED, NOT_VPN), not Internet access.
         boolean version27391 = Mosey27391.supported(loader);
-        Object stockNetwork = loader.loadClass(version27391 ? "bog" : "byw").getConstructor(Context.class).newInstance(context);
+        boolean v90343 = Mosey90343.supported(loader);
+        Object stockNetwork = loader.loadClass(version27391 ? "bog" : (v90343 ? "bzj" : "byw"))
+                .getConstructor(Context.class).newInstance(context);
         NetworkCapabilities capabilities = (NetworkCapabilities) stockNetwork.getClass().getField("d").get(stockNetwork);
         thread = new HandlerThread("OShareNativeNetwork");
         thread.start();
@@ -69,8 +71,9 @@ final class NativeNetworkRegistration {
             Class<?> providerClass = Class.forName("android.net.NetworkProvider");
             Object provider = providerClass.getConstructor(Context.class, Looper.class, String.class)
                     .newInstance(context, thread.getLooper(), "OShareNativeNetworkProvider");
-            agent = loader.loadClass(version27391 ? "boh" : "byx").getConstructor(Context.class, Looper.class,
-                    NetworkCapabilities.class, LinkProperties.class, configClass, providerClass)
+            agent = loader.loadClass(version27391 ? "boh" : (v90343 ? "bzk" : "byx"))
+                    .getConstructor(Context.class, Looper.class,
+                            NetworkCapabilities.class, LinkProperties.class, configClass, providerClass)
                     .newInstance(context, thread.getLooper(), capabilities, properties, config, provider);
             Class<?> agentClass = Class.forName("android.net.NetworkAgent");
             Object network = agentClass.getMethod("register").invoke(agent);

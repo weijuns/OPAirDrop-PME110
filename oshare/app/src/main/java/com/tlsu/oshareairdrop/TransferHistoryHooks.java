@@ -18,7 +18,10 @@ final class TransferHistoryHooks {
     static void install(Entry module, ClassLoader loader) {
         ArrayList<HookHandle> handles = new ArrayList<>();
         try {
-            Class<?> controller = loader.loadClass("cad"), callback = loader.loadClass("aqa");
+            boolean v90343 = Mosey90343.supported(loader);
+            Class<?> controller = loader.loadClass(v90343 ? "car" : "cad");
+            Class<?> callback = loader.loadClass(v90343 ? "aqo" : "aqa");
+            Class<?> advOptions = loader.loadClass(v90343 ? "apy" : "apj");
             Class<?> target = loader.loadClass("com.google.android.gms.nearby.sharing.ShareTarget");
             Class<?> metadata = loader.loadClass("com.google.android.gms.nearby.sharing.TransferMetadata");
             if (target.getDeclaredField("a").getType() != long.class ||
@@ -46,7 +49,7 @@ final class TransferHistoryHooks {
                     return result;
                 } finally { if (!submitted) source.finish(id); }
             }));
-            handles.add(module.hook(controller.getDeclaredMethod("f", loader.loadClass("apj"), callback)).intercept(chain -> {
+            handles.add(module.hook(controller.getDeclaredMethod("f", advOptions, callback)).intercept(chain -> {
                 if (chain.getArg(1) == null) return chain.proceed();
                 TransferHistory.Source source;
                 try {

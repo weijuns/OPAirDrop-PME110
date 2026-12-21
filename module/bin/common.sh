@@ -4,6 +4,7 @@ MODDIR=${MODDIR:-/data/adb/modules/opairshare_pme110}
 STATE=${STATE:-/data/adb/opairshare_pme110}
 EXPECTED_KERNEL=6.12.69-android16-6-g242e1a07f878-ab15865446-4k
 EXPECTED_MOSEY=27391
+SUPPORTED_MOSEY_VERSIONS="27391 60715 90343"
 KERNEL_MODULE=$MODDIR/kernel/15865446/mtk_wonder_bind.ko
 case $(uname -r) in
     6.12.69-android16-6-gb1d12d482d76-ab16966461-4k)
@@ -15,6 +16,14 @@ esac
 active_mosey_version() {
     cmd package list packages --show-versioncode --user 0 com.google.android.mosey 2>/dev/null |
         awk '$1=="package:com.google.android.mosey" && $2~/^versionCode:[0-9]+$/ {sub(/^versionCode:/,"",$2); print $2; exit}'
+}
+mosey_version_supported() {
+    _ver=${1:-}
+    [ -n "$_ver" ] || return 1
+    case " $SUPPORTED_MOSEY_VERSIONS " in
+        *" $_ver "*) return 0 ;;
+        *) return 1 ;;
+    esac
 }
 DAEMON_SHA=c56a69c00500d3bf91063560e2452b4d6e216ff63b659831b3cae2f01e75d827
 FFI_SHA=ec8f58c686046788bacb628793c83c28f7659e524cf23afaf5511bf32af5447a

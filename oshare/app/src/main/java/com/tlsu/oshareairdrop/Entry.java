@@ -140,9 +140,11 @@ public final class Entry extends XposedModule {
                 log(Log.WARN, TAG, "share mode hooks unavailable; continuing", failure);
             }
             try {
-                Method enabled = Class.forName("dli", false, ProviderHolder.loader()).getDeclaredMethod("j");
+                boolean v90343 = Mosey90343.supported(ProviderHolder.loader());
+                Method enabled = Class.forName(v90343 ? "dpe" : "dli", false, ProviderHolder.loader())
+                        .getDeclaredMethod(v90343 ? "i" : "j");
                 hook(enabled).intercept(chain -> true);
-                log(Log.INFO, TAG, "external provider enabled for bridge");
+                log(Log.INFO, TAG, "external provider enabled for bridge" + (v90343 ? " (90343)" : ""));
             } catch (Throwable t) { log(Log.ERROR, TAG, "provider feature gate unavailable", t); }
             hookSharingController(ProviderHolder.loader());
             hookProviderDiscovery(ProviderHolder.loader());
@@ -192,10 +194,12 @@ public final class Entry extends XposedModule {
 
     private void hookDiscoveryChannels(ClassLoader loader, Context context) {
         if (Mosey27391.supported(loader)) return;
+        boolean v90343 = Mosey90343.supported(loader);
         try {
-            Class<?> controller = loader.loadClass("byt");
+            Class<?> controller = loader.loadClass(v90343 ? "bzf" : "byt");
             Method start = controller.getDeclaredMethod("i", java.util.List.class,
-                    loader.loadClass("byb"), boolean.class, loader.loadClass("dqd"));
+                    loader.loadClass(v90343 ? "bym" : "byb"), boolean.class,
+                    loader.loadClass(v90343 ? "due" : "dqd"));
             hook(start).intercept(chain -> {
                 String policy = (String) Class.forName("android.os.SystemProperties")
                         .getMethod("get", String.class, String.class)

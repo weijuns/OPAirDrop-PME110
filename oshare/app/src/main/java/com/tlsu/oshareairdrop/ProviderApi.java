@@ -161,9 +161,13 @@ public final class ProviderApi {
             Object p = provider();
             Method m = p.getClass().getDeclaredMethod(method, signature);
             m.setAccessible(true);
-            Object result = ShareMode.bridgeCall(() ->
-                    (method.equals("g") || method.equals("i") || method.equals("k"))
-                    ? DiscoverySession.internal(() -> m.invoke(p, args)) : m.invoke(p, args));
+            Object result = ShareMode.bridgeCall(() -> {
+                String stopD = v90343() ? "h" : "i";
+                String startD = v90343() ? "p" : "g";
+                String updD = v90343() ? "j" : "k";
+                return (method.equals(startD) || method.equals(stopD) || method.equals(updD))
+                        ? DiscoverySession.internal(() -> m.invoke(p, args)) : m.invoke(p, args);
+            });
             int code = result instanceof Number ? ((Number) result).intValue() : 0;
             Log.i(TAG, "apl." + method + " -> " + code);
             return code;
@@ -208,10 +212,22 @@ public final class ProviderApi {
         return discoveryCallback;
     }
 
+    private static boolean v90343() {
+        try {
+            return Mosey90343.supported(cl());
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    static synchronized void rememberDiscoveryCallback90343(Object cb) {
+        discoveryCallback = cb;
+    }
+
     private static synchronized Object ensureTransferCallback() {
         if (transferCallback != null) return transferCallback;
         try {
-            transferCallback = CallbackFactory.create(cl(), "aqa", ProviderApi::handleTransferCallback);
+            transferCallback = CallbackFactory.create(cl(), v90343() ? "aqo" : "aqa", ProviderApi::handleTransferCallback);
         } catch (Throwable t) {
             Log.e(TAG, "cannot create transfer callback", t);
             throw new IllegalStateException("cannot create transfer callback: " + t, t);
@@ -408,6 +424,16 @@ public final class ProviderApi {
             } catch (Throwable failure) {
                 throw new IllegalStateException("startDiscovery(27391) failed", failure);
             }
+        } else if (v90343()) {
+            Object options = newInstance("apz",
+                    new Class<?>[]{int.class, boolean.class, boolean.class, String.class},
+                    1, false, false, "OPAirShare");
+            if (discoveryCallback != null) {
+                code = invokeInt("p",
+                        new Class<?>[]{cls("ceq"), cls("apz")}, discoveryCallback, options);
+            } else {
+                code = invokeInt("j", new Class<?>[]{cls("apz")}, options);
+            }
         } else {
             Object options = newInstance("apk",
                     new Class<?>[]{int.class, boolean.class, boolean.class, String.class},
@@ -433,15 +459,17 @@ public final class ProviderApi {
         if (now - lastWakeupRefreshAt < 3000L) return;
         lastWakeupRefreshAt = now;
         try {
-            Object idleOptions = newInstance("apk",
+            String optCls = v90343() ? "apz" : "apk";
+            String updMethod = v90343() ? "j" : "k";
+            Object idleOptions = newInstance(optCls,
                     new Class<?>[]{int.class, boolean.class, boolean.class, String.class},
                     0, false, false, "OPAirShare");
-            Object activeOptions = newInstance("apk",
+            Object activeOptions = newInstance(optCls,
                     new Class<?>[]{int.class, boolean.class, boolean.class, String.class},
                     1, false, false, "OPAirShare");
             DiscoverySession.internal(() -> {
-                invokeInt("k", new Class<?>[]{cls("apk")}, idleOptions);
-                return invokeInt("k", new Class<?>[]{cls("apk")}, activeOptions);
+                invokeInt(updMethod, new Class<?>[]{cls(optCls)}, idleOptions);
+                return invokeInt(updMethod, new Class<?>[]{cls(optCls)}, activeOptions);
             });
             Log.i(TAG, "DISCOVERY_WAKEUP refreshed BLE/NSD discovery for share panel");
         } catch (Throwable failure) {
@@ -464,7 +492,7 @@ public final class ProviderApi {
                 throw new IllegalStateException("stopDiscovery(27391) failed", failure);
             }
         } else {
-            code = invokeInt("i", new Class<?>[]{});
+            code = invokeInt(v90343() ? "h" : "i", new Class<?>[]{});
         }
         if (code != 0) throw new IllegalStateException("stopDiscovery returned " + code);
         discovering = false;
@@ -495,9 +523,10 @@ public final class ProviderApi {
                 throw new IllegalStateException("updateAdvertising(27391) failed", failure);
             }
         } else {
-            Object options = newInstance("apj", new Class<?>[]{int.class, String.class, boolean.class, boolean.class},
+            String optCls = v90343() ? "apy" : "apj";
+            Object options = newInstance(optCls, new Class<?>[]{int.class, String.class, boolean.class, boolean.class},
                     0, name, true, false);
-            code = invokeInt("j", new Class<?>[]{cls("apj")}, options);
+            code = invokeInt(v90343() ? "i" : "j", new Class<?>[]{cls(optCls)}, options);
         }
         if (code != 0) throw new IllegalStateException("updateAdvertising returned " + code);
         emit("advertising_updated", new JSONObject());
@@ -520,11 +549,13 @@ public final class ProviderApi {
                 throw new IllegalStateException("startAdvertising(27391) failed", failure);
             }
         } else {
-            Object options = newInstance("apj",
+            String optCls = v90343() ? "apy" : "apj";
+            String cbCls = v90343() ? "aqo" : "aqa";
+            Object options = newInstance(optCls,
                     new Class<?>[]{int.class, String.class, boolean.class, boolean.class},
                     0, deviceName, true, false);
             code = invokeInt("f",
-                    new Class<?>[]{cls("apj"), cls("aqa")}, options, ensureTransferCallback());
+                    new Class<?>[]{cls(optCls), cls(cbCls)}, options, ensureTransferCallback());
         }
         if (code != 0) throw new IllegalStateException("startAdvertising returned " + code);
         advertising = true;
@@ -546,7 +577,7 @@ public final class ProviderApi {
                 throw new IllegalStateException("stopAdvertising(27391) failed", failure);
             }
         } else {
-            code = invokeInt("h", new Class<?>[]{});
+            code = invokeInt(v90343() ? "g" : "h", new Class<?>[]{});
         }
         if (code != 0) throw new IllegalStateException("stopAdvertising returned " + code);
         advertising = false;
@@ -652,10 +683,11 @@ public final class ProviderApi {
                 code = Mosey27391.send(cl(), provider(), localDeviceName(), target,
                         (method, args) -> handleTransferCallback("a", args, lease));
             } else {
-                Object callback = CallbackFactory.create(cl(), "aqa",
+                String cbCls = v90343() ? "aqo" : "aqa";
+                Object callback = CallbackFactory.create(cl(), cbCls,
                         (method, args) -> handleTransferCallback(method, args, lease));
                 code = invokeInt("d", new Class<?>[]{String.class,
-                        cls("com.google.android.gms.nearby.sharing.ShareTarget"), cls("aqa")},
+                        cls("com.google.android.gms.nearby.sharing.ShareTarget"), cls(cbCls)},
                         localDeviceName(), target, callback);
             }
             if (code != 0) throw new IllegalStateException("send returned " + code);
@@ -840,7 +872,7 @@ public final class ProviderApi {
     }
 
     public static synchronized void setDownloadDirectory(String path) {
-        int code = invokeInt(modern() ? "l" : "m", new Class<?>[]{String.class}, path);
+        int code = invokeInt((modern() || v90343()) ? "l" : "m", new Class<?>[]{String.class}, path);
         emitCode("download_dir_set", code);
     }
 

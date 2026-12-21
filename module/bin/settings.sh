@@ -27,6 +27,12 @@ app_state() {
 status() {
     kernel=$(uname -r)
     mosey_version=$(active_mosey_version)
+    mosey_supported=off
+    mosey_version_supported "$mosey_version" && mosey_supported=on
+    last_error=
+    if [ -f "$STATE/last-error.txt" ]; then
+        last_error=$(head -n 1 "$STATE/last-error.txt" 2>/dev/null)
+    fi
     follow=off
     [ "$(read_setting opairshare_follow_oshare)" = on ] && follow=on
     case "$(settings get system oshare_state 2>/dev/null)" in
@@ -52,6 +58,7 @@ status() {
     if [ "${1:-}" = summary ]; then
         json version "$version" share_mode "$mode" share_mode_active "$active" wifi5g_mode "$wifi5g_mode" \
             kernel "$kernel" expected_kernel "$EXPECTED_KERNEL" mosey_version "$mosey_version" expected_mosey "$EXPECTED_MOSEY" \
+            mosey_supported "$mosey_supported" supported_mosey "$SUPPORTED_MOSEY_VERSIONS" last_error "$last_error" \
             follow_oshare "$follow" visibility "$visibility" ready "$ready" session "$session" channel "$awdl_channel" \
             callback "$callback" awdl "$awdl" quickshare "$(app_state com.google.android.mosey)" oshare "$(app_state com.coloros.oshare)"
         return
@@ -62,6 +69,7 @@ status() {
     directory=$(decode "$(read_setting opairshare_receive_directory_hex)")
     json coexist on scope auto profile fast autostart on version "$version" \
         kernel "$kernel" expected_kernel "$EXPECTED_KERNEL" mosey_version "$mosey_version" expected_mosey "$EXPECTED_MOSEY" \
+        mosey_supported "$mosey_supported" supported_mosey "$SUPPORTED_MOSEY_VERSIONS" last_error "$last_error" \
         follow_oshare "$follow" visibility "$visibility" \
         share_mode "$mode" share_mode_active "$active" wifi5g_mode "$wifi5g_mode" \
         airdrop_name "${custom:-$default}" airdrop_name_default "$default" airdrop_name_custom "$custom" \
@@ -76,7 +84,7 @@ write_hex() {
     status
 }
 logs() {
-    for f in "$STATE/boot.log" "$STATE/server.log" "$STATE/discovery-guard.log" "$STATE/oshare-install.log"; do
+    for f in "$STATE/last-error.txt" "$STATE/boot.log" "$STATE/server.log" "$STATE/discovery-guard.log" "$STATE/oshare-install.log"; do
         [ -f "$f" ] || continue
         echo "=== ${f##*/} ==="; tail -n 100 "$f"
     done

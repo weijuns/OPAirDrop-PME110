@@ -29,6 +29,7 @@ java -cp "$work/mode-runtime" com.tlsu.oshareairdrop.ShareModeRuntimeTest
 javac -cp "$work/mode-runtime" -d "$work/mode-hooks" \
     "$root"/tests/mode-hooks/io/github/libxposed/api/*.java \
     "$root"/tests/mode-hooks/com/tlsu/oshareairdrop/*.java \
+    "$root/app/src/main/java/com/tlsu/oshareairdrop/Mosey90343.java" \
     "$root/app/src/main/java/com/tlsu/oshareairdrop/ShareModeHooks.java"
 java -cp "$work/mode-hooks:$work/mode-runtime" com.tlsu.oshareairdrop.ShareModeHooksTest
 

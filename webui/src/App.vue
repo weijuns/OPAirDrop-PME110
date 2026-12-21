@@ -41,10 +41,15 @@ const visibilityNames={closed:'接收关闭',contacts:'仅限联系人',everyone
 const compatibilityIssues=computed(()=>{
  const data=state.value;
  const issues:string[]=[];
+ if(data?.last_error){
+  issues.push(data.last_error);
+ }
  if(data?.expected_kernel&&data.kernel!==data.expected_kernel){
   issues.push('内核与模块不匹配，自动启动已暂停。当前 '+(data.kernel||'未知')+'，需要 '+data.expected_kernel);
  }
- if(data?.expected_mosey&&data.mosey_version!==data.expected_mosey){
+ if(data?.mosey_supported==='off'){
+  issues.push('Mosey 当前版本 '+(data.mosey_version||'未知')+' 不在支持列表（'+(data.supported_mosey||'27391 60715 90343')+'），守护进程已自动停止。若被 Play 商店自动升级，请卸载更新回退并关闭自动更新。');
+ }else if(!data?.mosey_supported&&data?.expected_mosey&&data.mosey_version!==data.expected_mosey){
   issues.push('Mosey 当前版本 '+(data.mosey_version||'未知')+'，已验证版本 '+data.expected_mosey);
  }
  return issues;

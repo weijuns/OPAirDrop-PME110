@@ -201,6 +201,7 @@ final class NativeNetworkLease {
         try {
             ClassLoader loader = ProviderHolder.loader();
             boolean legacy = Mosey27391.supported(loader);
+            boolean v90343 = Mosey90343.supported(loader);
             WifiManager wifi = wifiManager();
             boolean wifiEnabled = wifi != null && wifi.isWifiEnabled();
             int wifiState = wifi == null ? -1 : wifi.getWifiState();
@@ -231,7 +232,7 @@ final class NativeNetworkLease {
                                     .append(" startJob=").append(job)
                                     .append(" modernStart=").append(loader.loadClass("cyp").getMethod("o").invoke(null))
                                     .append(" completionEvent=").append(loader.loadClass("cyz").getMethod("d").invoke(null));
-                        } else if ("byt".equals(type.getName())) {
+                        } else if ("byt".equals(type.getName()) || "bzf".equals(type.getName())) {
                             Object slot = type.getField("l").get(controller);
                             Object job = slot == null ? null : slot.getClass().getField("a").get(slot);
                             out.append(" startJob=").append(job)
@@ -258,26 +259,29 @@ final class NativeNetworkLease {
         if (installed) return;
         installed = true;
         boolean version27391 = Mosey27391.supported(loader);
+        boolean v90343 = Mosey90343.supported(loader);
         if (!version27391) {
             try {
                 Class<?> binder = loader.loadClass("com.google.android.moseyservice.IMoseyService$Stub");
                 Method asInterface = binder.getMethod("asInterface", IBinder.class);
-                var constructor = loader.loadClass("bwy").getConstructor(
+                var constructor = loader.loadClass(v90343 ? "bxh" : "bwy").getConstructor(
                         loader.loadClass("com.google.android.moseyservice.IMoseyService"));
-                Method resolve = loader.loadClass("bwz").getDeclaredMethod("a");
+                Method resolve = loader.loadClass(v90343 ? "bxi" : "bwz").getDeclaredMethod("a");
                 entry.hook(resolve).intercept(chain -> {
                     IBinder service = (IBinder) Class.forName("android.os.ServiceManager")
                             .getMethod("checkService", String.class).invoke(null, SERVICE);
                     if (service == null || !service.isBinderAlive()) return chain.proceed();
                     return constructor.newInstance(asInterface.invoke(null, service));
                 });
-            } catch (Throwable failure) { Log.e(TAG, "60715 local daemon client unavailable", failure); }
+            } catch (Throwable failure) { Log.e(TAG, "local daemon client unavailable" + (v90343 ? " (90343)" : " (60715)"), failure); }
         }
         try {
             // Keep controller selection and every daemon start on the same
             // opposite-band / SoftAP-safe channel.
-            Method channels = loader.loadClass(version27391 ? "boe" : "byt").getDeclaredMethod(
-                    version27391 ? "c" : "b", loader.loadClass(version27391 ? "dcz" : "dqd"));
+            String ctrlCls = version27391 ? "boe" : (v90343 ? "bzf" : "byt");
+            String contCls = version27391 ? "dcz" : (v90343 ? "due" : "dqd");
+            Method channels = loader.loadClass(ctrlCls).getDeclaredMethod(
+                    version27391 ? "c" : "b", loader.loadClass(contCls));
             entry.hook(channels).intercept(chain -> {
                 NetworkInterface network = NetworkInterface.getByName("mosey0");
                 if (ownsSession() && network != null && network.isUp()) {
@@ -289,14 +293,15 @@ final class NativeNetworkLease {
                         + " iface=" + (network != null));
                 return chain.proceed();
             });
-            Method select = loader.loadClass(version27391 ? "boe" : "byt").getDeclaredMethod("a", int.class,
-                    Integer.class, java.util.List.class, loader.loadClass(version27391 ? "dcz" : "dqd"));
+            Method select = loader.loadClass(ctrlCls).getDeclaredMethod("a", int.class,
+                    Integer.class, java.util.List.class, loader.loadClass(contCls));
             entry.hook(select).intercept(chain -> {
                 if (ownsSession()) return java.util.Collections.singletonList(selectedChannel());
                 return chain.proceed();
             });
-            Method start = loader.loadClass(version27391 ? "bmc" : "bwy").getDeclaredMethod(version27391 ? "d" : "f", int[].class,
-                    IBinder.class, byte[].class);
+            Method start = loader.loadClass(version27391 ? "bmc" : (v90343 ? "bxh" : "bwy"))
+                    .getDeclaredMethod(version27391 ? "d" : (v90343 ? "e" : "f"), int[].class,
+                            IBinder.class, byte[].class);
             entry.hook(start).intercept(chain -> {
                 if (!ownsSession()) return chain.proceed();
                 int channel = selectedChannel();
@@ -314,7 +319,7 @@ final class NativeNetworkLease {
             });
             String[] phases = version27391 ? new String[]{"c", "l"} : new String[]{"b", "i"};
             for (String phase : phases) {
-                for (Method method : loader.loadClass(version27391 ? "boe" : "byt").getDeclaredMethods()) {
+                for (Method method : loader.loadClass(ctrlCls).getDeclaredMethods()) {
                     if (!method.getName().equals(phase)) continue;
                     entry.hook(method).intercept(chain -> {
                         entry.log(Log.INFO, TAG, "NATIVE_PREPARE enter " + phase);
@@ -345,9 +350,9 @@ final class NativeNetworkLease {
             } catch (Throwable failure) { Log.w(TAG, "NATIVE_COEX AP preparation adaptation unavailable (27391)", failure); }
         } else {
             try {
-                // 60715 combines Aware-attached(false), Direct-active(false), AP-down(true), and STA state in byo.a(5 args).
-                // Verified from classes2.dex bytecode of byo.b: if-nez v7 (arg0==false), if-nez v0 (arg1==false), if-eqz v1 (arg2==true).
-                Method coexist = loader.loadClass("byo").getDeclaredMethod("a",
+                // 60715 (byo) / 90343 (byz) combine Aware-attached(false), Direct-active(false), AP-down(true), and STA state in a(5 args).
+                // Verified from bytecode: if-nez (arg0==false), if-nez (arg1==false), if-eqz (arg2==true).
+                Method coexist = loader.loadClass(v90343 ? "byz" : "byo").getDeclaredMethod("a",
                         Object.class, Object.class, Object.class, Object.class, Object.class);
                 entry.hook(coexist).intercept(chain -> {
                     if (hotspotCoexistenceReady()
@@ -355,22 +360,25 @@ final class NativeNetworkLease {
                             && Boolean.FALSE.equals(chain.getArg(1))
                             && Boolean.FALSE.equals(chain.getArg(2))) {
                         entry.log(Log.INFO, TAG, "NATIVE_COEX retaining active AP with ready Ch"
-                                + (activeChannel != 0 ? activeChannel : selectedChannel()) + " lease (60715)");
+                                + (activeChannel != 0 ? activeChannel : selectedChannel())
+                                + " lease" + (v90343 ? " (90343)" : " (60715)"));
                         Object[] args = chain.getArgs().toArray();
                         args[2] = Boolean.TRUE;
                         return chain.proceed(args);
                     }
                     return chain.proceed();
                 });
-            } catch (Throwable failure) { Log.w(TAG, "NATIVE_COEX AP preparation adaptation unavailable (60715)", failure); }
+            } catch (Throwable failure) { Log.w(TAG, "NATIVE_COEX AP preparation adaptation unavailable", failure); }
             try {
-                // Allow Mosey 60715 to initialize on MTK D2D (WIFI_FEATURE_D2D_WHEN_INFRA_STA_DISABLED)
-                // even when the Android Wi-Fi toggle is turned OFF, instead of suspending forever in bvm.a().
-                Method waitWifiOn = loader.loadClass("bvm").getDeclaredMethod("a",
-                        WifiManager.class, Context.class, loader.loadClass("dqd"));
-                Method disconnectWifi = loader.loadClass("bvm").getDeclaredMethod("b",
-                        WifiManager.class, Context.class, loader.loadClass("dqd"));
-                Object unit = loader.loadClass("doq").getField("a").get(null);
+                // Allow Mosey 60715/90343 to initialize on MTK D2D (WIFI_FEATURE_D2D_WHEN_INFRA_STA_DISABLED)
+                // even when the Android Wi-Fi toggle is turned OFF, instead of suspending forever.
+                Class<?> wifiWaitCls = loader.loadClass(v90343 ? "bvs" : "bvm");
+                Class<?> contCls = loader.loadClass(v90343 ? "due" : "dqd");
+                Method waitWifiOn = wifiWaitCls.getDeclaredMethod("a",
+                        WifiManager.class, Context.class, contCls);
+                Method disconnectWifi = wifiWaitCls.getDeclaredMethod("b",
+                        WifiManager.class, Context.class, contCls);
+                Object unit = loader.loadClass(v90343 ? "dsr" : "doq").getField("a").get(null);
                 entry.hook(waitWifiOn).intercept(chain -> {
                     if (ownsSession()) {
                         entry.log(Log.INFO, TAG, "NATIVE_LEASE bypassed Wi-Fi-enabled wait (wifi="
@@ -392,7 +400,7 @@ final class NativeNetworkLease {
         entry.log(Log.INFO, TAG, "NATIVE_PREPARE preserving stock startup and completion");
         if (!version27391) {
             try {
-                for (var constructor : loader.loadClass("ejz").getDeclaredConstructors()) {
+                for (var constructor : loader.loadClass(v90343 ? "eoe" : "ejz").getDeclaredConstructors()) {
                     entry.hook(constructor).intercept(chain -> {
                         String host = (String) chain.getArg(0);
                         if (ownsSession() && host != null && host.toLowerCase(java.util.Locale.ROOT).startsWith("fe80:")) {
@@ -563,7 +571,9 @@ final class NativeNetworkLease {
             }
             ClassLoader loader = ProviderHolder.loader();
             boolean legacy = Mosey27391.supported(loader);
-            Object active = loader.loadClass(legacy ? "ro" : "sa").getDeclaredMethod(legacy ? "z" : "o").invoke(null);
+            boolean v90343 = Mosey90343.supported(loader);
+            Object active = loader.loadClass(legacy ? "ro" : (v90343 ? "sh" : "sa"))
+                    .getDeclaredMethod(legacy ? "z" : (v90343 ? "s" : "o")).invoke(null);
             if (active == null) return;
             int channel = selectedChannel();
             client = active;
@@ -637,6 +647,7 @@ final class NativeNetworkLease {
     private static void startClient(Object active, int channel) throws Throwable {
         ClassLoader loader = ProviderHolder.loader();
         boolean legacy = Mosey27391.supported(loader);
+        boolean v90343 = Mosey90343.supported(loader);
         // Ensure cached country code exists on a fresh daemon so wondertap_init never fails with flags=0x7.
         try {
             Method update = active.getClass().getMethod(legacy ? "c" : "d", String.class, byte[].class);
@@ -644,7 +655,7 @@ final class NativeNetworkLease {
         } catch (Throwable ignored) {}
         byte[] config = legacy ? null
                 : DiscoveryChannels.buildStartMoseyConfig(channel, connectedWifiFrequency());
-        Method start = active.getClass().getMethod(legacy ? "d" : "f",
+        Method start = active.getClass().getMethod(legacy ? "d" : (v90343 ? "e" : "f"),
                 int[].class, IBinder.class, byte[].class);
         start.invoke(active, new int[]{channel}, TOKEN, config);
     }

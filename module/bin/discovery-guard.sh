@@ -72,7 +72,23 @@ trap cleanup EXIT
 # Children must not remain in adbd's cgroup when USB changes.
 # Root is already the current group on this phone; this is scoped to our process.
 echo $$ > /sys/fs/cgroup/cgroup.procs || { echo 'cannot detach adbd cgroup'; exit 1; }
+LAST_ERROR=$BASE/last-error.txt
+fatal_stop() {
+    _msg="[$(date '+%F %T')] [$1] $2"
+    printf '%s\n' "$_msg" > "$LAST_ERROR"
+    chmod 0644 "$LAST_ERROR" 2>/dev/null || true
+    printf '%s\n' "$_msg"
+    # Stop lingering daemon so the device does not keep burning CPU or overheating.
+    _dp=$(pidof mosey_server 2>/dev/null)
+    [ -n "$_dp" ] && kill -TERM $_dp 2>/dev/null || true
+    exit 1
+}
+rm -f "$LAST_ERROR"
 echo "$(date '+%F %T') guard started pid=$$ poll=${POLL_SEC}s"
+init_mosey_ver=$(active_mosey_version)
+if ! mosey_version_supported "$init_mosey_ver"; then
+    fatal_stop "UNSUPPORTED_MOSEY" "检测到不支持的 Mosey 版本 ${init_mosey_ver:-未知}（已支持：${SUPPORTED_MOSEY_VERSIONS}），已自动停止守护进程以防卡顿发热。若被 Play 商店自动升级，请执行 pm uninstall-system-updates com.google.android.mosey 回退并关闭自动更新。"
+fi
 
 # Fast /proc-based PID validation to avoid forking pidof/awk/tr on every cycle.
 pid_matches() {
@@ -196,20 +212,46 @@ read_app_state() {
         done < "/sys/fs/cgroup$group/cgroup.events" 2>/dev/null
     fi
 }
+tick=0
+restart_count=0
+restart_window_start=0
 while [ "$(getprop debug.opairshare.nativenet)" = 1 ] && [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ]; do
+    tick=$((tick + 1))
+    # Periodically re-check Mosey version & hook errors without impacting standby wakeups.
+    if [ $((tick % 6)) -eq 0 ]; then
+        cur_mosey_ver=$(active_mosey_version)
+        if ! mosey_version_supported "$cur_mosey_ver"; then
+            fatal_stop "UNSUPPORTED_MOSEY" "检测到不支持的 Mosey 版本 ${cur_mosey_ver:-未知}（已支持：${SUPPORTED_MOSEY_VERSIONS}），已自动停止守护进程以防卡顿发热。若被 Play 商店自动升级，请卸载更新回退并关闭自动更新。"
+        fi
+        hook_err_hits=$(logcat -d -t 80 2>/dev/null | grep -cE 'OShareAirDrop.*(NoSuchMethodException|ClassNotFoundException|NoSuchFieldException)' || true)
+        case "$hook_err_hits" in ''|*[!0-9]*) hook_err_hits=0 ;; esac
+        if [ "$hook_err_hits" -ge 3 ]; then
+            hook_err_sample=$(logcat -d -t 80 2>/dev/null | grep -m 1 -E 'OShareAirDrop.*(NoSuchMethodException|ClassNotFoundException|NoSuchFieldException)' || true)
+            fatal_stop "HOOK_ERROR" "检测到 OShareAirDrop 桥接 Hook 连续报错（疑似 Mosey 版本不兼容），已自动停止守护进程。详情：${hook_err_sample}"
+        fi
+    fi
     update_softap_prop
     reconcile_wifi5g_mode
     if [ ! -d /sys/class/ieee80211/wonder ]; then
-        echo "$(date '+%F %T') wonder binding missing; stopping without loading modules"
-        exit 1
+        fatal_stop "WONDER_MISSING" "未检测到 MTK Wonder 绑定（/sys/class/ieee80211/wonder），已自动停止守护进程。"
     fi
     get_pid_cached "$last_server" mosey_server; server_pid=$_pid_result
     if [ -z "$server_pid" ]; then
-        if ! check_hash /data/moapp/lib64/libmosey_daemon_ffi.so "$FFI_SHA"; then
-            echo "$(date '+%F %T') unexpected FFI; stopping"; exit 1
+        now_sec=$(date +%s)
+        if [ "$restart_window_start" -eq 0 ] || [ $((now_sec - restart_window_start)) -gt 60 ]; then
+            restart_window_start=$now_sec
+            restart_count=1
+        else
+            restart_count=$((restart_count + 1))
         fi
-        echo "$(date '+%F %T') daemon missing; starting"
-        start_daemon >>"$BASE/server.log" 2>&1 </dev/null || exit 1
+        if [ "$restart_count" -ge 3 ]; then
+            fatal_stop "DAEMON_CRASH_LOOP" "mosey_server 在 60 秒内连续退出 3 次，已自动停止守护进程以防卡顿发热，请查看日志排查。"
+        fi
+        if ! check_hash /data/moapp/lib64/libmosey_daemon_ffi.so "$FFI_SHA"; then
+            fatal_stop "FFI_MISMATCH" "/data/moapp/lib64/libmosey_daemon_ffi.so 校验不匹配，已自动停止守护进程。"
+        fi
+        echo "$(date '+%F %T') daemon missing; starting (attempt=${restart_count}/3)"
+        start_daemon >>"$BASE/server.log" 2>&1 </dev/null || fatal_stop "DAEMON_START_FAILED" "启动 mosey_server 失败，已自动停止守护进程。"
         sleep 2
         get_pid_cached "" mosey_server; server_pid=$_pid_result
     fi

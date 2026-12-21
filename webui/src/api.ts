@@ -11,6 +11,9 @@ export interface Status extends Config {
  expected_kernel?:string;
  mosey_version?:string;
  expected_mosey?:string;
+ mosey_supported?:Toggle;
+ supported_mosey?:string;
+ last_error?:string;
  follow_oshare?:Toggle;
  visibility?:'closed'|'contacts'|'everyone'|'unknown';
  share_mode:ShareMode;share_mode_active:ShareMode;wifi5g_mode?:Wifi5gMode;coexist_requested?:Toggle;coexist_reason?:string;version:string;airdrop_name:string;airdrop_name_default:string;airdrop_name_custom:string;receive_directory:string;ready:Toggle;editable:Toggle;session:Toggle;frequency:string;channel:string;network:string;radio:string;matcher:string;pending:string;phy:string;mcs:string;nss:string;batch:string;collect:string;callback:Toggle;awdl:string;quickshare:string;oshare:string}
