@@ -223,10 +223,10 @@ while [ "$(getprop debug.opairshare.nativenet)" = 1 ] && [ ! -e "$MODDIR/disable
         if ! mosey_version_supported "$cur_mosey_ver"; then
             fatal_stop "UNSUPPORTED_MOSEY" "检测到不支持的 Mosey 版本 ${cur_mosey_ver:-未知}（已支持：${SUPPORTED_MOSEY_VERSIONS}），已自动停止守护进程以防卡顿发热。若被 Play 商店自动升级，请卸载更新回退并关闭自动更新。"
         fi
-        hook_err_hits=$(logcat -d -t 80 2>/dev/null | grep -cE 'OShareAirDrop.*(NoSuchMethodException|ClassNotFoundException|NoSuchFieldException)' || true)
+        hook_err_hits=$(logcat -d -s OShareAirDrop:E -t 80 2>/dev/null | grep -cE '(NoSuchMethodException|ClassNotFoundException|NoSuchFieldException)' || true)
         case "$hook_err_hits" in ''|*[!0-9]*) hook_err_hits=0 ;; esac
         if [ "$hook_err_hits" -ge 3 ]; then
-            hook_err_sample=$(logcat -d -t 80 2>/dev/null | grep -m 1 -E 'OShareAirDrop.*(NoSuchMethodException|ClassNotFoundException|NoSuchFieldException)' || true)
+            hook_err_sample=$(logcat -d -s OShareAirDrop:E -t 80 2>/dev/null | grep -m 1 -E '(NoSuchMethodException|ClassNotFoundException|NoSuchFieldException)' || true)
             fatal_stop "HOOK_ERROR" "检测到 OShareAirDrop 桥接 Hook 连续报错（疑似 Mosey 版本不兼容），已自动停止守护进程。详情：${hook_err_sample}"
         fi
     fi

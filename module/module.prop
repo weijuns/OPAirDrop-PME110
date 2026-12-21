@@ -1,7 +1,7 @@
 id=opairshare_pme110
 name=OPAirDrop PME110
-version=1.1.11
-versionCode=10111
+version=1.1.12
+versionCode=10112
 author=weijuns
 description=PME110 MT6993 一体化 AirDrop：GMS 解锁、Mosey 27391/60715/90343 适配、MTK Wonder、OShare 桥接。感谢 TimelessU / Weverses、34306、fei-ke。
 updateJson=https://github.com/weijuns/OPAirDrop-PME110/releases/latest/download/update.json

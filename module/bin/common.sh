@@ -4,6 +4,7 @@ MODDIR=${MODDIR:-/data/adb/modules/opairshare_pme110}
 STATE=${STATE:-/data/adb/opairshare_pme110}
 EXPECTED_KERNEL=6.12.69-android16-6-g242e1a07f878-ab15865446-4k
 EXPECTED_MOSEY=27391
+BUNDLED_MOSEY=90343
 SUPPORTED_MOSEY_VERSIONS="27391 60715 90343"
 KERNEL_MODULE=$MODDIR/kernel/15865446/mtk_wonder_bind.ko
 case $(uname -r) in

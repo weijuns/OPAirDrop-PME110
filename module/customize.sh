@@ -9,11 +9,12 @@ compatible || abort "仅支持已验证的 PME110 / MT6993 精确内核"
 (cd "$MODPATH" && sha256sum -c SHA256SUMS >/dev/null) || abort "安装包校验失败"
 [ -f /data/adb/lspd/config/modules_config.db ] || abort "需要已初始化的 LSPosed"
 
-# Full release ZIPs bundle the verified Mosey 60715 priv-app and MTK runtime files
+# Full release ZIPs bundle the verified Mosey 90343 priv-app and MTK runtime files
 # so fresh devices do not need to prepare /data/moapp or Mosey manually.
-BUNDLED_MOSEY="$MODPATH/system/system_ext/priv-app/MoseyApp"
+BUNDLED_MOSEY_DIR="$MODPATH/system/system_ext/priv-app/MoseyApp"
 BUNDLED_RUNTIME="$MODPATH/runtime"
-if [ "$EXPECTED_MOSEY" = 60715 ] && [ -f "$BUNDLED_MOSEY/base.apk" ] && [ -f "$BUNDLED_RUNTIME/mosey_server" ]; then
+BUNDLED_TARGET=${BUNDLED_MOSEY:-90343}
+if [ "$EXPECTED_MOSEY" = 60715 ] && [ -f "$BUNDLED_MOSEY_DIR/base.apk" ] && [ -f "$BUNDLED_RUNTIME/mosey_server" ]; then
     check_hash "$BUNDLED_RUNTIME/mosey_server" "$DAEMON_SHA" || abort "内置 MTK 原厂服务校验失败"
     check_hash "$BUNDLED_RUNTIME/lib64/libmosey_daemon_ffi.so" "$FFI_SHA" || abort "内置 MTK FFI 校验失败"
     if ! check_hash /data/moapp/mosey_server "$DAEMON_SHA" || ! check_hash /data/moapp/lib64/libmosey_daemon_ffi.so "$FFI_SHA"; then
@@ -26,10 +27,15 @@ if [ "$EXPECTED_MOSEY" = 60715 ] && [ -f "$BUNDLED_MOSEY/base.apk" ] && [ -f "$B
             ui_print "- 已自动安装内置 MTK 原厂服务到 /data/moapp"
         fi
     fi
-    if [ "$(active_mosey_version)" != "$EXPECTED_MOSEY" ]; then
-        ui_print "- 正在安装内置 Mosey 60715..."
-        if /system/bin/pm install-multiple -r --user 0 "$BUNDLED_MOSEY"/*.apk >> "$STATE/mosey-install.log" 2>&1; then
-            ui_print "- 已安装内置 Mosey 60715"
+    cur_mosey=$(active_mosey_version)
+    if [ "$cur_mosey" != "$BUNDLED_TARGET" ]; then
+        if [ -n "$cur_mosey" ] && ! mosey_version_supported "$cur_mosey"; then
+            ui_print "- 检测到未支持的 Mosey ${cur_mosey}，尝试回退 Play 商店更新..."
+            /system/bin/pm uninstall-system-updates com.google.android.mosey >> "$STATE/mosey-install.log" 2>&1 || true
+        fi
+        ui_print "- 正在安装内置 Mosey ${BUNDLED_TARGET}..."
+        if /system/bin/pm install-multiple -r -d --user 0 "$BUNDLED_MOSEY_DIR"/*.apk >> "$STATE/mosey-install.log" 2>&1; then
+            ui_print "- 已安装内置 Mosey ${BUNDLED_TARGET}"
         else
             ui_print "- 警告：Mosey 安装命令失败，将依赖系统特权层挂载生效"
         fi
@@ -39,10 +45,17 @@ if [ "$EXPECTED_MOSEY" = 60715 ] && [ -f "$BUNDLED_MOSEY/base.apk" ] && [ -f "$B
     fi
 fi
 
-if [ ! -f "$BUNDLED_MOSEY/base.apk" ] || [ "$EXPECTED_MOSEY" != 60715 ]; then
+if [ ! -f "$BUNDLED_MOSEY_DIR/base.apk" ] || [ "$EXPECTED_MOSEY" != 60715 ]; then
     /system/bin/pm path com.google.android.mosey >/dev/null 2>&1 || abort "缺少已初始化的 Mosey；请先按 README 准备设备"
     active_version=$(active_mosey_version)
-    [ "$active_version" = "$EXPECTED_MOSEY" ] || abort "当前生效的 Mosey 为 ${active_version:-未知}，需要已验证的 $EXPECTED_MOSEY"
+    if [ "$EXPECTED_MOSEY" = 60715 ]; then
+        case "$active_version" in
+            "$EXPECTED_MOSEY"|"$BUNDLED_TARGET") ;;
+            *) abort "当前生效的 Mosey 为 ${active_version:-未知}，需要已验证的 $EXPECTED_MOSEY 或 $BUNDLED_TARGET" ;;
+        esac
+    else
+        [ "$active_version" = "$EXPECTED_MOSEY" ] || abort "当前生效的 Mosey 为 ${active_version:-未知}，需要已验证的 $EXPECTED_MOSEY"
+    fi
 fi
 
 # Mosey is an existing system application. Validate its installed files without
@@ -89,7 +102,7 @@ sh "$MODPATH/bin/gms.sh" prepare "$MODPATH" || abort "GMS 配置准备失败"
 # plain user app (no BLUETOOTH_PRIVILEGED / NETWORK_FACTORY -> no discovery, no mosey0).
 # When no system copy exists, stage the already-installed Mosey APKs from this device
 # as a priv-app overlay. Only local files are used; nothing is downloaded or bundled.
-if [ ! -f "$BUNDLED_MOSEY/base.apk" ] && [ ! -d /product/priv-app/MoseyApp ] && [ ! -d /system_ext/priv-app/MoseyApp ]; then
+if [ ! -f "$BUNDLED_MOSEY_DIR/base.apk" ] && [ ! -d /product/priv-app/MoseyApp ] && [ ! -d /system_ext/priv-app/MoseyApp ]; then
     mosey_base=$(/system/bin/pm path com.google.android.mosey 2>/dev/null | sed -n 's/^package://p' | head -n 1)
     mosey_dir=${mosey_base%/*}
     if [ -n "$mosey_base" ] && [ -f "$mosey_base" ]; then

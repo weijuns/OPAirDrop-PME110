@@ -811,8 +811,8 @@ public final class ProviderApi {
                 if (!Boolean.TRUE.equals(field(field(transfer, "f"), "e"))) return true;
             return false;
         }
-        Object receiver = field(provider(), "b");
-        Object state = field(receiver, "k");
+        Object receiver = field(provider(), v90343() ? "c" : "b");
+        Object state = field(receiver, v90343() ? "l" : "k");
         Method get = state.getClass().getMethod("b"); get.setAccessible(true);
         for (Object transfer : ((Map<?, ?>) get.invoke(state)).values()) {
             Object metadata = field(transfer, "f");
@@ -823,8 +823,8 @@ public final class ProviderApi {
 
     static boolean receiveExists(long id) throws Exception {
         if (modern()) return receiveTransfers().containsKey(id);
-        Object receiver = field(provider(), "b");
-        Object state = field(receiver, "k");
+        Object receiver = field(provider(), v90343() ? "c" : "b");
+        Object state = field(receiver, v90343() ? "l" : "k");
         Method get = state.getClass().getMethod("b");
         get.setAccessible(true);
         return ((Map<?, ?>) get.invoke(state)).containsKey(id);
