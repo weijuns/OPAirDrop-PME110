@@ -35,6 +35,7 @@ public final class OShareBridge {
     private static final Map<String, Long> STARTED = new ConcurrentHashMap<>();
     private static final java.util.Set<String> ACTIVE = ConcurrentHashMap.newKeySet();
     private static final java.util.Set<String> ONLINE = ConcurrentHashMap.newKeySet();
+    private static final Map<String, String> IDENTITY = new ConcurrentHashMap<>();
     private static final PendingShares<SendRequest> PENDING = new PendingShares<>();
     private static final java.util.concurrent.ExecutorService FILES = new java.util.concurrent.ThreadPoolExecutor(
             2, 2, 0L, java.util.concurrent.TimeUnit.MILLISECONDS, new java.util.concurrent.ArrayBlockingQueue<>(4));
@@ -171,6 +172,7 @@ public final class OShareBridge {
                         DEVICES.clear();
                         ONLINE.clear();
                         NAMES.clear();
+                        IDENTITY.clear();
                         connectionGeneration++;
                         connecting = false;
                         try { refresh(); } catch (Exception failure) { Log.w(TAG, "mode refresh failed", failure); }
@@ -234,6 +236,7 @@ public final class OShareBridge {
             boolean removed = DEVICES.keySet().removeIf(key -> !ACTIVE.contains(key) && !pendingKey(key));
             ONLINE.retainAll(DEVICES.keySet());
             NAMES.keySet().retainAll(DEVICES.keySet());
+            IDENTITY.keySet().retainAll(DEVICES.keySet());
             if (removed) try { refresh(); } catch (Exception failure) { Log.w(TAG, "Idle device cleanup failed", failure); }
         }
     }
@@ -313,7 +316,7 @@ public final class OShareBridge {
         discoveryRequested = false;
         OShareSendPresentation.disconnected();
         DEVICES.clear(); ONLINE.clear(); ACTIVE.clear(); PHASES.clear(); STARTED.clear();
-        NAMES.clear();
+        NAMES.clear(); IDENTITY.clear();
         try { refresh(); } catch (Throwable failure) { Log.w(TAG, "disconnect refresh failed", failure); }
         if (interrupted) toast("AirDrop 服务连接中断，请重新发送文件");
         MAIN.post(OShareBridge::syncSession);
@@ -383,6 +386,13 @@ public final class OShareBridge {
             String key = PREFIX + event.optLong("id");
             if ("target".equals(type) || "target_updated".equals(type)) {
                 if (!uiWanted() && !ACTIVE.contains(key) && !pendingKey(key)) return true;
+                String identity = deviceIdentity(event);
+                if (identity != null) {
+                    evictDuplicatePeers(key, identity);
+                    IDENTITY.put(key, identity);
+                } else {
+                    IDENTITY.remove(key);
+                }
                 ONLINE.add(key);
                 Object device = DEVICES.get(key);
                 if (device == null) device = symbols.deviceConstructor.newInstance();
@@ -413,7 +423,7 @@ public final class OShareBridge {
             } else if ("target_lost".equals(type)) {
                 ONLINE.remove(key);
                 cancelPending(key, "AirDrop 设备已离线");
-                if (!ACTIVE.contains(key)) { DEVICES.remove(key); NAMES.remove(key); }
+                if (!ACTIVE.contains(key)) { DEVICES.remove(key); NAMES.remove(key); IDENTITY.remove(key); }
                 refresh();
             } else if ("send_requested".equals(type)) {
                 // Submission is not confirmation that the receiver is displaying an invitation.
@@ -425,7 +435,7 @@ public final class OShareBridge {
                     ACTIVE.remove(key); STARTED.remove(key);
                     MAIN.postDelayed(() -> {
                         if (!ONLINE.contains(key) && !ACTIVE.contains(key) && !pendingKey(key)) {
-                            DEVICES.remove(key); NAMES.remove(key);
+                            DEVICES.remove(key); NAMES.remove(key); IDENTITY.remove(key);
                             try { refresh(); } catch (Exception failure) { Log.w(TAG, "Lost peer cleanup failed", failure); }
                         }
                     }, 5000);
@@ -736,6 +746,28 @@ public final class OShareBridge {
                     && !java.lang.reflect.Modifier.isStatic(method.getModifiers())) candidates.add(method);
         }
         return (Uri) OShareDexResolver.unique("share data URI getter", candidates).invoke(data);
+    }
+
+    private static String deviceIdentity(JSONObject event) {
+        String deviceId = event.optString("deviceId", "").trim();
+        if (!deviceId.isEmpty() && !"null".equalsIgnoreCase(deviceId)) return "id:" + deviceId;
+        String name = event.optString("name", "").trim();
+        if (name.isEmpty()) return null;
+        String model = event.optString("model", "").trim();
+        return "nt:" + name + "|" + model + "|" + event.optInt("type", 0);
+    }
+
+    private static void evictDuplicatePeers(String keepKey, String identity) {
+        for (Map.Entry<String, String> entry : IDENTITY.entrySet()) {
+            String otherKey = entry.getKey();
+            if (otherKey.equals(keepKey) || !identity.equals(entry.getValue())) continue;
+            if (ACTIVE.contains(otherKey) || pendingKey(otherKey)) continue;
+            ONLINE.remove(otherKey);
+            DEVICES.remove(otherKey);
+            NAMES.remove(otherKey);
+            PHASES.remove(otherKey);
+            IDENTITY.remove(otherKey);
+        }
     }
 
     private static void toast(String text) {
