@@ -49,11 +49,11 @@ KernelSU 中统一显示 **OPAirDrop PME110**，模块 ID 为 `opairshare_pme110
 
 ## 安装与升级
 
-1. 确认已初始化 Mosey，且当前生效版本与内核匹配：新内核为 60715，旧内核为 27391；同时确认已安装并启用 LSPosed。
-2. 在 KernelSU 安装 `OPAirDrop-PME110-v1.1.6-migration.zip`。
-3. 安装器检查精确设备和内核、包内 SHA256、系统 Mosey 分包及原厂服务哈希，再从本机导入 daemon / FFI 和 GMS 配置。
-4. 三个旧模块与桥接 APK 备份到 `/data/adb/opairshare_pme110/backups/`，路径记录在 `latest-backup`。
-5. 完成后旧模块标记为停用并待移除，在下一次启动由 KernelSU 完成替换。
+1. 确认已安装并启用 **Zygisk、LSPosed 与系统挂载元模块**（如 Hybrid Mount）。
+2. 在 KernelSU 安装最新完整发布包 `OPAirDrop-PME110-v1.1.19.zip`（内置已验证的 Mosey `90343` 全套分包与 MTK 原厂运行时，Git 源码不含厂商二进制）。
+3. 安装器会自动校验设备和内核、将 Mosey 锁定为 `90343`（若此前被 Play 商店自动升级到未支持版本，会先回退再安装），并准备权限白名单与 GMS 配置。
+4. 三个旧模块与桥接 APK 会备份到 `/data/adb/opairshare_pme110/backups/`，路径记录在 `latest-backup`。
+5. 完成后旧模块标记为停用并待移除，在下一次软重启/启动由 KernelSU 完成替换。
    当前会话的挂载、原厂服务和已加载驱动继续保留，不会被安装器中断。
 
 首次安装会在刷入阶段直接预装随包的 OShare 桥接并写入 LSPosed 的 OShare、Mosey 两个作用域，只需重启/软重启一次即可加载生效；若安装阶段跳过或失败，开机后会自动重试。
@@ -80,7 +80,7 @@ root 与模块加载条件的启动中生效。重新获取临时 root 属于你
 关于页显示 **作者：weijuns**，下面列出原作者致谢与来源。
 设置通过桥接实际读取的 `Settings.Global` 保存，不再使用早期原型的独立文本文件。
 
-## 速度与网络策略（v1.1.6）
+## 速度与网络策略
 
 AirDrop 的 AWDL 信道与手机自己的 Wi-Fi / 热点互相影响，本模块按下表自动选择信道。**手机端实测，不是理论值。**
 
@@ -115,10 +115,15 @@ MTK Wonder 在 Ch 6 上的物理速率并不低（HT20 2SS MCS11，约 78 Mbps�
 - **2.4GHz 热点连不上**：之前热点频率未读出时被误判为 5GHz，导致 AWDL 不让出信道。现在会读取 SoftAP 配置的频段再判断。
 - **软重启后搜不到设备、手机卡顿**：软重启会清掉对 Mosey 的系统挂载，Mosey 降级为普通应用，缺少 `BLUETOOTH_PRIVILEGED`、`NETWORK_FACTORY` 等权限。安装时会从本机已安装的 Mosey 生成系统特权层（不下载、不随包携带厂商 APK），并随包提供权限白名单 XML。
 - **重启 `mosey_server` 后速度异常**：`mosey0` 地址变化后会重建 NetworkAgent。
+- **Mosey `90343` 适配与异常熔断（`v1.1.11`–`v1.1.12`）**：适配 Play 商店更新的 `90343`（`1.0.1019059359`），修复 `ProviderApi.nativeReceiveBusy()` / `receiveExists()` 字段映射，并在 `discovery-guard.sh` 内置版本校验与连续报错自动停机熔断（WebUI 首页显示错误详情）。
+- **同一台苹果设备重复显示（`v1.1.13`）**：`OShareBridge` 新增物理设备去重（优先按 `deviceId`，兜底按 `name + model + type`），不顶替正在传输中的记录。
+- **`send returned 13` 过期目标报错（`v1.1.14`）**：`Mosey` 返回 `13`（找不到对应活跃控制器）时自动从列表移除该失效目标并提示「设备状态已过期，请稍后重试」。
+- **冷启动握手风暴与首次打开发现不稳定（`v1.1.17`–`v1.1.19`）**：`BridgeMessenger` 改为复用单例 `server` `Messenger` 并去重重复 `attach()`，每次打开互传强制下发 `discover_start`，通道启动后 `600ms` 防抖补发发现脉冲。`mosey` 就绪后打开分享面板约 `0.26~0.54s` 即可发现设备。
 
 ### 使用注意
 
 - 请保持手机 **蓝牙开启**。Wi-Fi 可开可关。
+- 刚软重启完前 **20~30 秒** `mosey` 正在做首次冷启动初始化，这期间打开互传可能暂时搜不到设备（不会报错）；等它就绪后再打开即可秒出。
 - 底层 `mosey0` 存在或界面能发现 Mac，并不代表发送条件已经满足，请以实际收发为准。
 - 附近有其他 Mac 时，它们可能成为 AWDL 主控并压缩 Ch 149 的时隙，起步几秒偶尔偏慢，传输开始后会恢复。
 - 软重启（KernelSU）可以使用；**不要整机重启**，临时 root 会丢失。
