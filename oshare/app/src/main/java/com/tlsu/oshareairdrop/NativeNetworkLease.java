@@ -38,6 +38,10 @@ final class NativeNetworkLease {
     private static volatile boolean requested;
     private static volatile Object client;
     private static volatile boolean installed;
+    private static final android.os.Handler PULSE_HANDLER =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+    private static final Runnable CHANNEL_READY_PULSE =
+            () -> BridgeMessenger.execute(ProviderApi::pulseDiscoveryAfterChannelStart);
     private static volatile int activeChannel;
     private static volatile boolean wifiOffYielded;
     private static volatile boolean softApBroadcastActive;
@@ -315,6 +319,10 @@ final class NativeNetworkLease {
                         + " cfgBytes=" + (args[2] == null ? 0 : ((byte[]) args[2]).length));
                 Object result = chain.proceed(args);
                 activeChannel = channel;
+                // Debounce discovery pulse so it fires once right after repeated cold-boot
+                // daemon starts settle, guaranteeing first-open discovery without a second open.
+                PULSE_HANDLER.removeCallbacks(CHANNEL_READY_PULSE);
+                PULSE_HANDLER.postDelayed(CHANNEL_READY_PULSE, 600L);
                 return result;
             });
             String[] phases = version27391 ? new String[]{"c", "l"} : new String[]{"b", "i"};

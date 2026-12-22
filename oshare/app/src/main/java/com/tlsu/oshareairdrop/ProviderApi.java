@@ -452,6 +452,17 @@ public final class ProviderApi {
         }
     }
 
+    static synchronized void pulseDiscoveryAfterChannelStart() {
+        if (!panelDiscovery || isTransferBusy() || modern()) return;
+        if (!discovering) {
+            try { ensureDiscovery(); }
+            catch (Throwable failure) { Log.w(TAG, "post-channel ensureDiscovery failed", failure); }
+            return;
+        }
+        lastWakeupRefreshAt = 0L;
+        refreshDiscoveryWakeup();
+    }
+
     /** Pulse foreground discovery so Mosey re-emits BLE AirDrop wakeup beacons for sleeping Macs. */
     private static void refreshDiscoveryWakeup() {
         if (modern()) return;
@@ -690,7 +701,14 @@ public final class ProviderApi {
                         cls("com.google.android.gms.nearby.sharing.ShareTarget"), cls(cbCls)},
                         localDeviceName(), target, callback);
             }
-            if (code != 0) throw new IllegalStateException("send returned " + code);
+            if (code != 0) {
+                if (code == 13) {
+                    TARGETS.remove(targetId);
+                    try { emit("target_lost", new JSONObject().put("id", targetId).put("stale", true)); }
+                    catch (Throwable ignored) {}
+                }
+                throw new IllegalStateException("send returned " + code);
+            }
             submitted = true;
             emit("send_requested", new JSONObject().put("id", targetId).put("code", code)
                     .put("session", lease.session)

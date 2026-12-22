@@ -124,6 +124,7 @@ public final class OShareBridge {
                 discoveryRequested = false;
                 OShareAppearance.renameSection(current);
                 StartupTrace.mark("SHARE_PAGE_RESUMED");
+                discoveryRequested = false;
                 MAIN.post(OShareBridge::syncSession);
                 return result;
             }));
@@ -450,12 +451,22 @@ public final class OShareBridge {
                     refresh();
                 }
             } else if ("error".equals(type)) {
-                Entry.instance.log(Log.ERROR, TAG, "AirDrop command error: " + event.optString("message"));
-                toast("AirDrop: " + event.optString("message"));
+                String errorMessage = event.optString("message");
+                Entry.instance.log(Log.ERROR, TAG, "AirDrop command error: " + errorMessage);
+                boolean staleTarget = errorMessage.contains("send returned 13");
+                toast(staleTarget ? "设备状态已过期，请稍后重试" : "AirDrop: " + errorMessage);
                 Object device = DEVICES.get(key);
                 if ("busy".equals(event.optString("code"))) {
                     ACTIVE.add(key);
                     if (device != null) state(device, "TRANSIT_WAIT");
+                } else if (staleTarget) {
+                    ACTIVE.remove(key);
+                    ONLINE.remove(key);
+                    PHASES.remove(key);
+                    STARTED.remove(key);
+                    DEVICES.remove(key);
+                    NAMES.remove(key);
+                    IDENTITY.remove(key);
                 } else if (!"cancel".equals(event.optString("cmd"))) {
                     ACTIVE.remove(key);
                     PHASES.remove(key);

@@ -163,14 +163,17 @@ public final class BridgeMessenger {
         if (!allowedUid(uid)) throw new SecurityException("Untrusted bridge client");
         IBinder binder = clientMessenger.getBinder();
         CLIENT_UIDS.put(binder, uid);
-        if (CLIENTS.addIfAbsent(clientMessenger)) try {
+        boolean added = CLIENTS.addIfAbsent(clientMessenger);
+        if (added) try {
             binder.linkToDeath(() -> remove(clientMessenger), 0);
         } catch (RemoteException failure) { remove(clientMessenger); return; }
-        server = new Messenger(COMMAND_HANDLER);
+        if (server == null) server = new Messenger(COMMAND_HANDLER);
         if (!sinkInstalled) {
             sinkInstalled = true;
             ProviderApi.setSink(BridgeMessenger::sendEvent);
         }
+        // Duplicate attach for an already-admitted binder must not replace server or flood HELLO.
+        if (!added && ProviderHolder.ready()) return;
         try {
             clientMessenger.send(Message.obtain(null, MSG_ATTACHED));
         } catch (RemoteException failure) { remove(clientMessenger); return; }
