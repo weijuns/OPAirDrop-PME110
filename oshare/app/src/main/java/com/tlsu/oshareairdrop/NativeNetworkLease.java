@@ -43,6 +43,16 @@ final class NativeNetworkLease {
     private static final Runnable CHANNEL_READY_PULSE =
             () -> BridgeMessenger.execute(ProviderApi::pulseDiscoveryAfterChannelStart);
     private static volatile int activeChannel;
+    private static volatile long lastDaemonStartAt;
+
+    private static boolean moseyInterfaceUp() {
+        try {
+            java.net.NetworkInterface iface = java.net.NetworkInterface.getByName("mosey0");
+            return iface != null && iface.isUp();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
     private static volatile boolean wifiOffYielded;
     private static volatile boolean softApBroadcastActive;
     private static volatile Handler leaseHandler;
@@ -315,10 +325,16 @@ final class NativeNetworkLease {
                     args[2] = DiscoveryChannels.sanitizeStartMoseyConfig(
                             (byte[]) args[2], channel, connectedWifiFrequency());
                 }
+                long nowStart = android.os.SystemClock.elapsedRealtime();
+                if (activeChannel == channel && (nowStart - lastDaemonStartAt) < 5000L && moseyInterfaceUp()) {
+                    entry.log(Log.INFO, TAG, "NATIVE_CHANNEL skipped duplicate daemon start channel=" + channel);
+                    return null;
+                }
                 entry.log(Log.INFO, TAG, "NATIVE_CHANNEL daemon start channel=" + channel
                         + " cfgBytes=" + (args[2] == null ? 0 : ((byte[]) args[2]).length));
                 Object result = chain.proceed(args);
                 activeChannel = channel;
+                lastDaemonStartAt = android.os.SystemClock.elapsedRealtime();
                 // Debounce discovery pulse so it fires once right after repeated cold-boot
                 // daemon starts settle, guaranteeing first-open discovery without a second open.
                 PULSE_HANDLER.removeCallbacks(CHANNEL_READY_PULSE);

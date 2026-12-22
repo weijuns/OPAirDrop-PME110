@@ -215,6 +215,10 @@ read_app_state() {
 tick=0
 restart_count=0
 restart_window_start=0
+last_wt_rx=
+last_wt_tx=
+wt_stall_ticks=0
+last_stall_heal=0
 while [ "$(getprop debug.opairshare.nativenet)" = 1 ] && [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ]; do
     tick=$((tick + 1))
     # Periodically re-check Mosey version & hook errors without impacting standby wakeups.
@@ -278,6 +282,31 @@ while [ "$(getprop debug.opairshare.nativenet)" = 1 ] && [ ! -e "$MODDIR/disable
     fi
     last_app=$app_pid
     last_server=$server_pid
+    # Detect a frozen wondertap0 (daemon alive, 0 RX/TX movement for 4 polls) and self-heal once per 120s.
+    if [ -n "$server_pid" ] && [ -r /sys/class/net/mosey0/operstate ] && [ -r /sys/class/net/wondertap0/statistics/rx_packets ] && [ -r /sys/class/net/wondertap0/statistics/tx_packets ]; then
+        read -r wt_rx < /sys/class/net/wondertap0/statistics/rx_packets 2>/dev/null
+        read -r wt_tx < /sys/class/net/wondertap0/statistics/tx_packets 2>/dev/null
+        if [ -n "$last_wt_rx" ] && [ "$wt_rx" = "$last_wt_rx" ] && [ "$wt_tx" = "$last_wt_tx" ]; then
+            wt_stall_ticks=$((wt_stall_ticks + 1))
+            if [ "$wt_stall_ticks" -ge 4 ]; then
+                now_heal=$(date +%s)
+                if [ $((now_heal - last_stall_heal)) -ge 120 ]; then
+                    echo "$(date '+%F %T') wondertap0 stalled (rx=$wt_rx tx=$wt_tx unchanged for ${wt_stall_ticks} polls); restarting mosey_server"
+                    kill -TERM "$server_pid" 2>/dev/null || true
+                    last_stall_heal=$now_heal
+                fi
+                wt_stall_ticks=0
+            fi
+        else
+            wt_stall_ticks=0
+        fi
+        last_wt_rx=$wt_rx
+        last_wt_tx=$wt_tx
+    else
+        last_wt_rx=
+        last_wt_tx=
+        wt_stall_ticks=0
+    fi
     if [ -d /sys/class/net/ap0 ]; then
         sleep "$POLL_AP_SEC"
     else
